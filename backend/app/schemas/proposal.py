@@ -59,3 +59,15 @@ class ProposalActionRequest(BaseModel):
     hanh_dong: str  # 'APPROVE', 'REJECT', 'MODIFY'
     nguoi_duyet: str = "Quản lý cửa hàng"
     y_kien: Optional[str] = None
+
+class PurchaseOrderOut(BaseModel):
+    ma_don_mua: int
+    ma_phieu_de_xuat: Optional[int] = None
+    ma_nha_cung_cap: int
+    ten_nha_cung_cap: Optional[str] = None
+    ngay_tao: Optional[datetime] = None
+    tong_tien: float
+    trang_thai: str = "DA_GUI_NCC"
+    ngay_giao_du_kien: Optional[datetime] = None
+
+    model_config = ConfigDict(from_attributes=True)

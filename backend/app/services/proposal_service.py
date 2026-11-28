@@ -1,14 +1,15 @@
 import math
+from collections import defaultdict
 from sqlalchemy.orm import Session
 from typing import List, Optional
-from datetime import datetime
+from datetime import datetime, timedelta
 
-from app.models.proposal import PurchaseProposal, ProposalDetail, ApprovalHistory
+from app.models.proposal import PurchaseProposal, ProposalDetail, ApprovalHistory, PurchaseOrder
 from app.models.ingredient import Ingredient
 from app.models.supplier import Supplier, SupplierQuotation
 from app.schemas.proposal import (
     PurchaseProposalCreate, PurchaseProposalOut, ProposalDetailOut,
-    ApprovalHistoryOut, ProposalActionRequest
+    ApprovalHistoryOut, ProposalActionRequest, PurchaseOrderOut
 )
 from app.services.inventory_service import compute_ingredient_metrics
 from app.services.supplier_service import evaluate_suppliers_mcdm
@@ -138,6 +139,34 @@ def handle_proposal_action(
 
     if action_data.hanh_dong == "APPROVE":
         p.trang_thai = "DA_DUYET"
+        # Tự động sinh Đơn mua hàng (DON_MUA_HANG / PurchaseOrder) theo quy tắc nghiệp vụ Mục 5.1 & 6.5
+        supplier_items = defaultdict(list)
+        for d in p.details:
+            supplier_items[d.ma_nha_cung_cap].append(d)
+
+        for sup_id, items in supplier_items.items():
+            sup_total = round(sum(d.so_luong_de_xuat * d.don_gia_du_kien for d in items), 2)
+            # Kiểm tra nếu chưa có đơn mua cho đề xuất + nhà cung cấp này
+            existing_po = db.query(PurchaseOrder).filter(
+                PurchaseOrder.ma_phieu_de_xuat == proposal_id,
+                PurchaseOrder.ma_nha_cung_cap == sup_id,
+            ).first()
+            if not existing_po:
+                quotations = db.query(SupplierQuotation).filter(
+                    SupplierQuotation.ma_nha_cung_cap == sup_id,
+                    SupplierQuotation.ma_nguyen_lieu.in_([d.ma_nguyen_lieu for d in items]),
+                ).all()
+                max_lead = max([q.thoi_gian_giao_hang for q in quotations], default=2)
+                est_delivery = datetime.now() + timedelta(days=max_lead)
+
+                po = PurchaseOrder(
+                    ma_phieu_de_xuat=proposal_id,
+                    ma_nha_cung_cap=sup_id,
+                    tong_tien=sup_total,
+                    trang_thai="DA_GUI_NCC",
+                    ngay_giao_du_kien=est_delivery,
+                )
+                db.add(po)
     elif action_data.hanh_dong == "REJECT":
         p.trang_thai = "TU_CHOI"
     elif action_data.hanh_dong == "MODIFY":
@@ -156,6 +185,34 @@ def handle_proposal_action(
     db.commit()
 
     return get_proposal_by_id(db, proposal_id)
+
+
+def get_purchase_orders(
+    db: Session,
+    proposal_id: Optional[int] = None,
+    supplier_id: Optional[int] = None
+) -> List[PurchaseOrderOut]:
+    """Lấy danh sách Đơn mua hàng (DON_MUA_HANG) đã sinh từ các phiếu đề xuất được duyệt."""
+    query = db.query(PurchaseOrder)
+    if proposal_id:
+        query = query.filter(PurchaseOrder.ma_phieu_de_xuat == proposal_id)
+    if supplier_id:
+        query = query.filter(PurchaseOrder.ma_nha_cung_cap == supplier_id)
+
+    orders = query.order_by(PurchaseOrder.ma_don_mua.desc()).all()
+    results = []
+    for o in orders:
+        results.append(PurchaseOrderOut(
+            ma_don_mua=o.ma_don_mua,
+            ma_phieu_de_xuat=o.ma_phieu_de_xuat,
+            ma_nha_cung_cap=o.ma_nha_cung_cap,
+            ten_nha_cung_cap=o.supplier.ten_nha_cung_cap if o.supplier else None,
+            ngay_tao=o.ngay_tao,
+            tong_tien=o.tong_tien,
+            trang_thai=o.trang_thai,
+            ngay_giao_du_kien=o.ngay_giao_du_kien,
+        ))
+    return results
 
 
 def generate_ai_proposal(db: Session) -> PurchaseProposalOut:

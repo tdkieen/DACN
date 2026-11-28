@@ -148,6 +148,14 @@ def test_endpoints():
         print(f"  [OK] action_proposal(1): Trang thai moi -> {updated_p.trang_thai}, Lich su duyet: {len(updated_p.approval_history)} logs")
         assert updated_p.trang_thai == "DA_DUYET"
 
+        # Kiểm tra tự động sinh Đơn mua hàng (DON_MUA_HANG / PurchaseOrder) khi duyệt phiếu đề xuất
+        orders_p1 = proposals.read_proposal_orders(1, db)
+        print(f"  [OK] read_proposal_orders(1): Tu dong sinh {len(orders_p1)} don mua hang (DON_MUA_HANG) gui NCC")
+        assert len(orders_p1) > 0
+        all_orders = proposals.read_purchase_orders(None, None, db)
+        print(f"  [OK] read_purchase_orders (all): {len(all_orders)} don mua hang trong he thong")
+        assert len(all_orders) >= len(orders_p1)
+
         # Test AI tự động quét kho & lập đề xuất
         ai_prop = proposals.trigger_ai_proposal(db)
         print(

@@ -32,6 +32,12 @@ router = APIRouter()
     response_model=List[MonAnKemDinhMucBomOut],
     summary="Danh sách thực đơn đồ uống và định mức công thức pha chế BOM (kèm giá vốn nguyên liệu)",
 )
+@router.get(
+    "/mon-an",
+    response_model=List[MonAnKemDinhMucBomOut],
+    summary="Bí danh: Danh sách thực đơn đồ uống và định mức BOM",
+    include_in_schema=True,
+)
 def doc_thuc_don_kem_dinh_muc_bom(db: Session = Depends(get_db)):
     return lay_thuc_don_kem_dinh_muc_bom(db)
 
@@ -55,6 +61,12 @@ def cap_nhat_thuc_don_kem_dinh_muc_bom(
     "/mo-phong-bom",
     response_model=KetQuaMoPhongBom,
     summary="Mô phỏng bóc tách định mức nguyên liệu từ số lượng ly đồ uống bán ra",
+)
+@router.post(
+    "/quy-doi-pos",
+    response_model=KetQuaMoPhongBom,
+    summary="Bí danh: Quy đổi tự động từ số ly bán thành lượng nguyên liệu tiêu hao",
+    include_in_schema=True,
 )
 def mo_phong_boc_tach_dinh_muc(
     du_lieu: YeuCauMoPhongBom,

@@ -123,7 +123,17 @@ CREATE TABLE ct_de_xuat_mua (
     so_luong_du_doan_7ngay FLOAT DEFAULT 0.0,
     ly_do_de_xuat TEXT
 );
--- 10. LICH_SU_DUYET
+-- 10. DON_MUA_HANG
+CREATE TABLE IF NOT EXISTS don_mua_hang (
+    ma_don_mua SERIAL PRIMARY KEY,
+    ma_phieu_de_xuat INTEGER REFERENCES phieu_de_xuat_mua(ma_phieu_de_xuat) ON DELETE SET NULL,
+    ma_nha_cung_cap INTEGER REFERENCES nha_cung_cap(ma_nha_cung_cap),
+    ngay_tao TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    tong_tien FLOAT NOT NULL,
+    trang_thai VARCHAR(30) DEFAULT 'DA_GUI_NCC',
+    ngay_giao_du_kien TIMESTAMP
+);
+-- 11. LICH_SU_DUYET
 CREATE TABLE lich_su_duyet (
     ma_lich_su SERIAL PRIMARY KEY,
     ma_phieu_de_xuat INTEGER REFERENCES phieu_de_xuat_mua(ma_phieu_de_xuat) ON DELETE CASCADE,

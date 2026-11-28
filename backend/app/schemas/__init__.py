@@ -19,7 +19,7 @@ from app.schemas.proposal import (
     PurchaseProposalBase, PurchaseProposalCreate, PurchaseProposalOut,
     ProposalDetailBase, ProposalDetailCreate, ProposalDetailOut,
     ApprovalHistoryBase, ApprovalHistoryCreate, ApprovalHistoryOut,
-    ProposalActionRequest
+    ProposalActionRequest, PurchaseOrderOut
 )
 from app.schemas.dashboard import (
     DashboardStatsOut, AlertItemOut, MonthlyTrendPoint, DashboardOverviewOut
@@ -50,7 +50,7 @@ __all__ = [
     "BatchBase", "BatchCreate", "BatchOut", "InventoryTransactionBase", "InventoryTransactionCreate", "InventoryTransactionOut",
     "DemandForecastBase", "DemandForecastCreate", "DemandForecastOut", "ForecastSummaryItem", "ForecastChartPoint",
     "PurchaseProposalBase", "PurchaseProposalCreate", "PurchaseProposalOut", "ProposalDetailBase", "ProposalDetailCreate", "ProposalDetailOut",
-    "ApprovalHistoryBase", "ApprovalHistoryCreate", "ApprovalHistoryOut", "ProposalActionRequest",
+    "ApprovalHistoryBase", "ApprovalHistoryCreate", "ApprovalHistoryOut", "ProposalActionRequest", "PurchaseOrderOut",
     "DashboardStatsOut", "AlertItemOut", "MonthlyTrendPoint", "DashboardOverviewOut",
     "UserBase", "UserCreate", "UserLogin", "UserOut", "Token", "TokenPayload",
     "ChiTietDinhMucBomOut", "MonAnKemDinhMucBomOut", "ChiTietCapNhatDinhMucBom", "YeuCauLuuMonAnBom",

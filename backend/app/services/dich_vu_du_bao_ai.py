@@ -1117,7 +1117,8 @@ def chay_huan_luyen_va_du_bao_ai(
     db.flush()
 
     # 6. Cập nhật bảng `du_bao_nhu_cau` cho toàn bộ 15 nguyên liệu (T+1 .. T+7)
-    db.query(DemandForecast).delete(synchronize_session=False)
+    db.query(DemandForecast).delete(synchronize_session="fetch")
+    db.expire_all()
     forecast_orms: List[DemandForecast] = []
     danh_sach_du_bao_out: List[DuBao7NgayNguyenLieuOut] = []
 

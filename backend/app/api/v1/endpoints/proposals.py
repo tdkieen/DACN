@@ -6,10 +6,11 @@ from app.api.deps import require_roles
 from app.core.database import get_db
 from app.models.user import User
 from app.schemas.proposal import (
-    PurchaseProposalOut, ProposalActionRequest
+    PurchaseProposalOut, ProposalActionRequest, PurchaseOrderOut
 )
 from app.services.proposal_service import (
-    get_proposals, get_proposal_by_id, handle_proposal_action, generate_ai_proposal
+    get_proposals, get_proposal_by_id, handle_proposal_action, generate_ai_proposal,
+    get_purchase_orders
 )
 
 router = APIRouter()
@@ -27,6 +28,14 @@ def trigger_ai_proposal(db: Session = Depends(get_db)):
         return generate_ai_proposal(db)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Lỗi khi AI lập đề xuất: {str(e)}")
+
+@router.get("/orders", response_model=List[PurchaseOrderOut], summary="Danh sách đơn mua hàng (DON_MUA_HANG) đã sinh từ các đề xuất đã duyệt")
+def read_purchase_orders(
+    proposal_id: Optional[int] = Query(None, description="Lọc theo mã phiếu đề xuất"),
+    supplier_id: Optional[int] = Query(None, description="Lọc theo mã nhà cung cấp"),
+    db: Session = Depends(get_db)
+):
+    return get_purchase_orders(db, proposal_id=proposal_id, supplier_id=supplier_id)
 
 @router.get("/{proposal_id}", response_model=PurchaseProposalOut, summary="Chi tiết phiếu đề xuất mua hàng")
 def read_proposal_detail(
@@ -50,3 +59,10 @@ def action_proposal(
         return handle_proposal_action(db, proposal_id=proposal_id, action_data=data)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+@router.get("/{proposal_id}/orders", response_model=List[PurchaseOrderOut], summary="Danh sách đơn mua hàng sinh ra từ một phiếu đề xuất")
+def read_proposal_orders(
+    proposal_id: int,
+    db: Session = Depends(get_db)
+):
+    return get_purchase_orders(db, proposal_id=proposal_id)

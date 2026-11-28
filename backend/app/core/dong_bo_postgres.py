@@ -17,6 +17,7 @@ DANH_SACH_BANG_DONG_BO = [
     ("du_bao_nhu_cau", "DU_BAO_NHU_CAU", "ma_du_bao"),
     ("phieu_de_xuat_mua", "PHIEU_DE_XUAT_MUA", "ma_phieu_de_xuat"),
     ("ct_de_xuat_mua", "CT_DE_XUAT_MUA", "ma_chi_tiet"),
+    ("don_mua_hang", "DON_MUA_HANG", "ma_don_mua"),
     ("lich_su_duyet", "LICH_SU_DUYET", "ma_lich_su"),
 ]
 

@@ -1,17 +1,17 @@
 {
-  "ma_nhat_ky": 8,
-  "thoi_gian": "2026-11-28T17:19:09.450573",
+  "ma_nhat_ky": 5,
+  "thoi_gian": "2026-11-28T23:52:08.225340",
   "che_do_agent": "HYBRID_MULTI_MODEL_ORCHESTRATOR",
   "mo_hinh_llm": "gemini-3.8-flash",
   "da_ket_noi_gemini_cloud": false,
   "cac_mo_hinh_ket_hop": [
-    "Time-Series ML (Ensemble_HW_Ridge, Fourier_Ridge_ML)",
+    "Time-Series ML (Ensemble_HW_Ridge, Fourier_Ridge_ML, HoltWinters_Seasonal)",
     "Dynamic ROP & Safety Stock Engine (95% CI)",
     "MCDM Multi-Criteria Supplier Scoring",
     "FEFO Batch Expiry Risk Checker",
     "AI Agent Function Calling Orchestrator (gemini-3.8-flash)"
   ],
-  "so_buoc_suy_luan": 8,
+  "so_buoc_suy_luan": 12,
   "danh_sach_tool_da_goi": [
     {
       "buoc": 1,
@@ -21,7 +21,7 @@
         "chi_lay_can_dat": true,
         "ma_nguyen_lieu": null
       },
-      "tom_tat_ket_qua": "Quét 15 nguyên liệu, phát hiện 3 mặt hàng chạm ngưỡng ROP cần bổ sung: Hạt cà phê Robusta Buôn Ma Thuột (Tồn 12,5 ≤ ROP 19,75), Hạt cà phê Arabica Cầu Đất (Tồn 8,5 ≤ ROP 12,13), Siro Đào Monin 700ml (Tồn 10 ≤ ROP 10,92)"
+      "tom_tat_ket_qua": "Quét 15 nguyên liệu, phát hiện 5 mặt hàng chạm ngưỡng ROP cần bổ sung: Hạt cà phê Robusta Buôn Ma Thuột (Tồn 12,5 ≤ ROP 19,75), Hạt cà phê Arabica Cầu Đất (Tồn 8,5 ≤ ROP 12,13), Sữa tươi tiệt trùng Barista 1L (Tồn 18 ≤ ROP 50,84), Ly nhựa PET Takeaway 500ml (Tồn 1.780 ≤ ROP 2.321), Ống hút giấy sinh học bọc màng (Tồn 2.180 ≤ ROP 2.421)"
     },
     {
       "buoc": 2,
@@ -64,33 +64,69 @@
       "ten_tool": "lay_du_bao_nhu_cau",
       "mo_hinh_con": "Time-Series ML (Ensemble_HW_Ridge)",
       "tham_so": {
-        "ma_nguyen_lieu": 6
+        "ma_nguyen_lieu": 3
       },
-      "tom_tat_ket_qua": "Siro Đào Monin 700ml: Mô hình Ensemble_HW_Ridge dự báo 7 ngày tới cần 20,74 chai (TB 2,96 chai/ngày, độ tin cậy 91,9%)."
+      "tom_tat_ket_qua": "Sữa tươi tiệt trùng Barista 1L: Mô hình Ensemble_HW_Ridge dự báo 7 ngày tới cần 180,88 hộp (TB 25,84 hộp/ngày, độ tin cậy 94,2%)."
     },
     {
       "buoc": 7,
       "ten_tool": "lay_bao_gia_nha_cung_cap",
       "mo_hinh_con": "MCDM Multi-Criteria Supplier Scoring",
       "tham_so": {
-        "ma_nguyen_lieu": 6
+        "ma_nguyen_lieu": 3
       },
-      "tom_tat_ket_qua": "Siro Đào Monin 700ml: Xếp hạng 1 NCC -> Chọn 'Công ty Nguyên Liệu Pha Chế Vinbar' (Điểm MCDM 97,9/100, giá 215.000 ₫/chai, giao 2 ngày, MOQ 2 chai)."
+      "tom_tat_ket_qua": "Sữa tươi tiệt trùng Barista 1L: Xếp hạng 2 NCC -> Chọn 'Đại lý Phân phối Sữa Horeca Sài Gòn' (Điểm MCDM 98,5/100, giá 33.000 ₫/hộp, giao 1 ngày, MOQ 12 hộp)."
     },
     {
       "buoc": 8,
+      "ten_tool": "lay_du_bao_nhu_cau",
+      "mo_hinh_con": "Time-Series ML (HoltWinters_Seasonal)",
+      "tham_so": {
+        "ma_nguyen_lieu": 14
+      },
+      "tom_tat_ket_qua": "Ly nhựa PET Takeaway 500ml: Mô hình HoltWinters_Seasonal dự báo 7 ngày tới cần 4.249 cái (TB 607 cái/ngày, độ tin cậy 95,7%)."
+    },
+    {
+      "buoc": 9,
+      "ten_tool": "lay_bao_gia_nha_cung_cap",
+      "mo_hinh_con": "MCDM Multi-Criteria Supplier Scoring",
+      "tham_so": {
+        "ma_nguyen_lieu": 14
+      },
+      "tom_tat_ket_qua": "Ly nhựa PET Takeaway 500ml: Xếp hạng 1 NCC -> Chọn 'Tổng kho Bao bì Thực phẩm Tân Bình' (Điểm MCDM 96,7/100, giá 550 ₫/cái, giao 3 ngày, MOQ 500 cái)."
+    },
+    {
+      "buoc": 10,
+      "ten_tool": "lay_du_bao_nhu_cau",
+      "mo_hinh_con": "Time-Series ML (HoltWinters_Seasonal)",
+      "tham_so": {
+        "ma_nguyen_lieu": 15
+      },
+      "tom_tat_ket_qua": "Ống hút giấy sinh học bọc màng: Mô hình HoltWinters_Seasonal dự báo 7 ngày tới cần 4.249 cái (TB 607 cái/ngày, độ tin cậy 95,7%)."
+    },
+    {
+      "buoc": 11,
+      "ten_tool": "lay_bao_gia_nha_cung_cap",
+      "mo_hinh_con": "MCDM Multi-Criteria Supplier Scoring",
+      "tham_so": {
+        "ma_nguyen_lieu": 15
+      },
+      "tom_tat_ket_qua": "Ống hút giấy sinh học bọc màng: Xếp hạng 1 NCC -> Chọn 'Tổng kho Bao bì Thực phẩm Tân Bình' (Điểm MCDM 96,7/100, giá 180 ₫/cái, giao 3 ngày, MOQ 1.000 cái)."
+    },
+    {
+      "buoc": 12,
       "ten_tool": "tao_phieu_de_xuat_mua",
       "mo_hinh_con": "Proposal Generator (CHO_DUYET Human-in-the-loop)",
       "tham_so": {
-        "so_mat_hang": 3,
+        "so_mat_hang": 5,
         "trang_thai": "CHO_DUYET"
       },
-      "tom_tat_ket_qua": "Đã tạo Phiếu đề xuất #21 ở trạng thái CHO_DUYET gồm 3 mặt hàng, tổng tiền 13.572.000 ₫."
+      "tom_tat_ket_qua": "Đã tạo Phiếu đề xuất #9 ở trạng thái CHO_DUYET gồm 5 mặt hàng, tổng tiền 18.449.370 ₫."
     }
   ],
-  "ma_phieu_de_xuat": 21,
-  "tong_tien_de_xuat": 13572000.0,
-  "so_mat_hang_de_xuat": 3,
-  "phan_hoi_agent": "[Kiến trúc Hybrid Multi-Model AI] AI Procurement Agent đã phối hợp các mô hình dự báo chuỗi thời gian (Ensemble_HW_Ridge, Fourier_Ridge_ML), bộ tính điểm đặt hàng lại (Dynamic ROP & Safety Stock), kiểm tra lô hàng FEFO và giải thuật đa tiêu chí MCDM trên toàn bộ 15 nguyên vật liệu. Phát hiện 3 mặt hàng chạm ngưỡng cảnh báo ROP cần lập phiếu đề xuất mua bổ sung ở trạng thái CHỜ DUYỆT để Quản lý cửa hàng thẩm định.\n- Hạt cà phê Robusta Buôn Ma Thuột: Tồn 12,5 ≤ ROP 19,75 kg | Dự báo 7N (Ensemble_HW_Ridge): 33,26 kg | Đặt 35,76 kg từ 'Công ty Nguyên Liệu Pha Chế Vinbar' (MCDM 95,3/100, 5.542.800 ₫)\n- Hạt cà phê Arabica Cầu Đất: Tồn 8,5 ≤ ROP 12,13 kg | Dự báo 7N (Fourier_Ridge_ML): 14,89 kg | Đặt 16,39 kg từ 'Công ty Nguyên Liệu Pha Chế Vinbar' (MCDM 95/100, 4.589.200 ₫)\n- Siro Đào Monin 700ml: Tồn 10 ≤ ROP 10,92 chai | Dự báo 7N (Ensemble_HW_Ridge): 20,74 chai | Đặt 16 chai từ 'Công ty Nguyên Liệu Pha Chế Vinbar' (MCDM 97,9/100, 3.440.000 ₫)\n=> Đã khởi tạo Phiếu đề xuất #21 (Trạng thái: CHO_DUYET, Tổng tiền dự kiến: 13.572.000 ₫).",
-  "thoi_gian_xu_ly_giay": 3.4793
+  "ma_phieu_de_xuat": 9,
+  "tong_tien_de_xuat": 18449370.0,
+  "so_mat_hang_de_xuat": 5,
+  "phan_hoi_agent": "[Kiến trúc Hybrid Multi-Model AI] AI Procurement Agent đã phối hợp các mô hình dự báo chuỗi thời gian (Ensemble_HW_Ridge, Fourier_Ridge_ML, HoltWinters_Seasonal), bộ tính điểm đặt hàng lại (Dynamic ROP & Safety Stock), kiểm tra lô hàng FEFO và giải thuật đa tiêu chí MCDM trên toàn bộ 15 nguyên vật liệu. Phát hiện 5 mặt hàng chạm ngưỡng cảnh báo ROP cần lập phiếu đề xuất mua bổ sung ở trạng thái CHỜ DUYỆT để Quản lý cửa hàng thẩm định.\n- Hạt cà phê Robusta Buôn Ma Thuột: Tồn 12,5 ≤ ROP 19,75 kg | Dự báo 7N (Ensemble_HW_Ridge): 33,26 kg | Đặt 35,76 kg từ 'Công ty Nguyên Liệu Pha Chế Vinbar' (MCDM 95,3/100, 5.542.800 ₫)\n- Hạt cà phê Arabica Cầu Đất: Tồn 8,5 ≤ ROP 12,13 kg | Dự báo 7N (Fourier_Ridge_ML): 14,89 kg | Đặt 16,39 kg từ 'Công ty Nguyên Liệu Pha Chế Vinbar' (MCDM 95/100, 4.589.200 ₫)\n- Sữa tươi tiệt trùng Barista 1L: Tồn 18 ≤ ROP 50,84 hộp | Dự báo 7N (Ensemble_HW_Ridge): 180,88 hộp | Đặt 188 hộp từ 'Đại lý Phân phối Sữa Horeca Sài Gòn' (MCDM 98,5/100, 6.204.000 ₫)\n- Ly nhựa PET Takeaway 500ml: Tồn 1.780 ≤ ROP 2.321 cái | Dự báo 7N (HoltWinters_Seasonal): 4.249 cái | Đặt 2.969 cái từ 'Tổng kho Bao bì Thực phẩm Tân Bình' (MCDM 96,7/100, 1.632.950 ₫)\n- Ống hút giấy sinh học bọc màng: Tồn 2.180 ≤ ROP 2.421 cái | Dự báo 7N (HoltWinters_Seasonal): 4.249 cái | Đặt 2.669 cái từ 'Tổng kho Bao bì Thực phẩm Tân Bình' (MCDM 96,7/100, 480.420 ₫)\n=> Đã khởi tạo Phiếu đề xuất #9 (Trạng thái: CHO_DUYET, Tổng tiền dự kiến: 18.449.370 ₫).",
+  "thoi_gian_xu_ly_giay": 0.1083
 }
