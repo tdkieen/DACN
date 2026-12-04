@@ -22,3 +22,6 @@ jobs:
           cache: "pip"
       - run: pip install -r requirements.txt
       - run: python -c "import reflex, frontend; print('Reflex frontend syntax OK')"
+      - run: pip install pytest
+      - name: Kiểm thử hàm xử lý dữ liệu (Tuần 12)
+        run: python -m pytest -q tests

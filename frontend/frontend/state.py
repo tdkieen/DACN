@@ -9,8 +9,18 @@ from decimal import Decimal, ROUND_HALF_UP
 import httpx
 import reflex as rx
 
+from frontend import orders as od
 from frontend import replenishment as rp
-from frontend.permissions import AUTH_ENABLED, CAN_APPROVE, HOME_PAGE, PAGE_ACCESS, ROLE_LABELS, ROLE_SHORT
+from frontend.permissions import (
+    AUTH_ENABLED,
+    CAN_APPROVE,
+    CAN_RECEIVE,
+    CAN_RUN_AGENT,
+    HOME_PAGE,
+    PAGE_ACCESS,
+    ROLE_LABELS,
+    ROLE_SHORT,
+)
 
 API_BASE = os.getenv("NEXT_PUBLIC_API_URL", os.getenv("API_URL", "http://localhost:8000/api/v1"))
 
@@ -201,6 +211,12 @@ def enrich_proposal(p: Row) -> Row:
     for d in details:
         unit = d.get("don_vi_tinh", "")
         lines.append({
+            "detail_id": int(_f(d.get("ma_chi_tiet"))),
+            "ing_id": int(_f(d.get("ma_nguyen_lieu"))),
+            "ncc_id": int(_f(d.get("ma_nha_cung_cap"))),
+            "unit": unit,
+            "qty_raw": _f(d.get("so_luong_de_xuat")),
+            "price_raw": _f(d.get("don_gia_du_kien")),
             "ten": d.get("ten_nguyen_lieu", ""),
             "ncc": d.get("ten_nha_cung_cap", "") or "",
             "so_luong": fmt_qty(d.get("so_luong_de_xuat"), unit) + " " + unit,
@@ -301,6 +317,11 @@ class State(rx.State):
     current_proposal: Row = {}
     proposal_comment: str = ""
     acting: bool = False
+    # Tuần 8: sửa số lượng, xác nhận trước khi duyệt/từ chối, đơn mua sinh ra từ phiếu
+    edit_mode: bool = False
+    edit_qty: dict[str, str] = {}
+    confirm_action: str = ""   # "" | APPROVE | REJECT | MODIFY
+    current_orders: list[Row] = []
 
     # Lịch sử duyệt
     history_search: str = ""
@@ -487,6 +508,18 @@ class State(rx.State):
             return True
         return self.user_role in CAN_APPROVE
 
+    @rx.var
+    def can_receive(self) -> bool:
+        if not AUTH_ENABLED:
+            return True
+        return self.user_role in CAN_RECEIVE
+
+    @rx.var
+    def can_run_agent(self) -> bool:
+        if not AUTH_ENABLED:
+            return True
+        return self.user_role in CAN_RUN_AGENT
+
     # ==========================================
     # TẢI DỮ LIỆU THEO TRANG
     # ==========================================
@@ -617,6 +650,10 @@ class State(rx.State):
         raw = str(self.router.url.path or "").rstrip("/").split("/")[-1]
         self.current_proposal = {}
         self.proposal_comment = ""
+        self.edit_mode = False
+        self.edit_qty = {}
+        self.confirm_action = ""
+        self.current_orders = []
         if not raw.isdigit():
             return rx.redirect("/proposals")
         self.is_loading = True
@@ -624,6 +661,8 @@ class State(rx.State):
             async with self._client() as client:
                 data = await self._get(client, f"/proposals/{raw}")
                 self.stats = await self._get(client, "/dashboard/stats") or self.stats
+                if data and data.get("trang_thai") == "DA_DUYET":
+                    self.current_orders = await self._load_orders_of(client, raw)
             if data is None:
                 self.is_loading = False
                 return [rx.toast.error(f"Không tìm thấy phiếu đề xuất #{raw}."), rx.redirect("/proposals")]
@@ -1640,7 +1679,8 @@ class State(rx.State):
 
     @rx.var
     def current_is_pending(self) -> bool:
-        return self.current_proposal.get("status") == "CHO_DUYET"
+        """Phiếu còn chờ quyết định: CHỜ DUYỆT hoặc ĐÃ SỬA (sau khi điều chỉnh vẫn cần duyệt lại)."""
+        return self.current_proposal.get("status") in ("CHO_DUYET", "DA_SUA")
 
     @rx.var
     def current_lines(self) -> list[Row]:
@@ -1695,7 +1735,199 @@ class State(rx.State):
                 verb = {"APPROVE": "phê duyệt", "REJECT": "từ chối", "MODIFY": "yêu cầu điều chỉnh"}.get(action, "cập nhật")
                 self.current_proposal = enrich_proposal(res.json())
                 self.proposal_comment = ""
-                yield rx.toast.success(f"Đã {verb} phiếu {self.current_proposal.get('code')}.")
+                self.edit_mode = False
+                if action == "APPROVE":
+                    async with self._client() as client:
+                        self.current_orders = await self._load_orders_of(client, pid)
+                    n = len(self.current_orders)
+                    yield rx.toast.success(f"Đã phê duyệt phiếu {self.current_proposal.get('code')}. Đã tạo {n} đơn mua hàng.")
+                else:
+                    yield rx.toast.success(f"Đã {verb} phiếu {self.current_proposal.get('code')}.")
+            else:
+                yield rx.toast.error(f"Thao tác thất bại: {res.text[:200]}")
+        except Exception as e:
+            yield rx.toast.error(f"Lỗi gửi yêu cầu: {e}")
+        finally:
+            self.acting = False
+        if self.session_expired:
+            yield self._force_logout()
+
+    # ---------- Tuần 8: workflow duyệt đầy đủ ----------
+
+    async def _load_orders_of(self, client: httpx.AsyncClient, pid: typing.Any) -> list[Row]:
+        """Đơn mua hàng Backend đã sinh ra khi duyệt phiếu (mỗi NCC một đơn)."""
+        try:
+            res = await client.get(f"/proposals/{pid}/orders")
+        except Exception:
+            return []
+        if res.status_code != 200:
+            return []
+        rows = []
+        for o in res.json() or []:
+            key = od.status_key(o, set())
+            label, tone = od.ORDER_STATUS[key]
+            rows.append({
+                "code": od.order_code(o.get("ma_don_mua")),
+                "supplier": o.get("ten_nha_cung_cap") or f"NCC #{o.get('ma_nha_cung_cap')}",
+                "total_fmt": fmt_money(o.get("tong_tien")),
+                "due": fmt_date(o.get("ngay_giao_du_kien")),
+                "status_label": label,
+                "tone": tone,
+            })
+        return rows
+
+    def start_edit(self):
+        if not (self.can_approve and self.current_is_pending):
+            return
+        self.edit_qty = {str(l["detail_id"]): _fmt_input_num(l["qty_raw"]) for l in self.current_lines}
+        self.edit_mode = True
+
+    def cancel_edit(self):
+        self.edit_mode = False
+        self.edit_qty = {}
+
+    def set_edit_qty(self, detail_id: str, val: str):
+        self.edit_qty = {**self.edit_qty, str(detail_id): val}
+
+    @staticmethod
+    def _parse_qty(raw: typing.Any) -> float | None:
+        try:
+            x = float(str(raw).strip().replace(",", "."))
+        except ValueError:
+            return None
+        return x if math.isfinite(x) else None
+
+    @rx.var
+    def edit_lines(self) -> list[Row]:
+        rows = []
+        for l in self.current_lines:
+            key = str(l["detail_id"])
+            raw = self.edit_qty.get(key, _fmt_input_num(l["qty_raw"]))
+            q = self._parse_qty(raw)
+            valid = q is not None and q >= 0
+            new_q = q if valid else l["qty_raw"]
+            rows.append({
+                **l,
+                "key": key,
+                "input": raw,
+                "valid": valid,
+                "changed": valid and abs(new_q - l["qty_raw"]) > 1e-9,
+                "new_total_fmt": fmt_money(new_q * l["price_raw"]),
+            })
+        return rows
+
+    @rx.var
+    def edit_total_fmt(self) -> str:
+        total = 0.0
+        for r in self.edit_lines:
+            q = self._parse_qty(r["input"])
+            total += (q if q is not None and q >= 0 else r["qty_raw"]) * r["price_raw"]
+        return fmt_money(total)
+
+    @rx.var
+    def edit_change_text(self) -> str:
+        parts = []
+        for r in self.edit_lines:
+            if r["changed"]:
+                q = self._parse_qty(r["input"]) or 0.0
+                parts.append(f"{short_name(r['ten'])}: {fmt_qty(r['qty_raw'], r['unit'])} → {fmt_qty(q, r['unit'])} {r['unit']}")
+        return "; ".join(parts)
+
+    @rx.var
+    def edit_has_invalid(self) -> bool:
+        return any(not r["valid"] for r in self.edit_lines)
+
+    def open_confirm(self, action: str):
+        if not self.can_approve:
+            return rx.toast.error("Chỉ Quản lý cửa hàng mới được phê duyệt, điều chỉnh hoặc từ chối đề xuất.")
+        comment = self.proposal_comment.strip()
+        if action == "REJECT" and not comment:
+            return [rx.toast.warning("Vui lòng nhập lý do từ chối vào ô Ý kiến của quản lý."), rx.set_focus("manager-comment")]
+        if action == "MODIFY":
+            if self.edit_has_invalid:
+                return rx.toast.warning("Có số lượng không hợp lệ. Vui lòng nhập số lớn hơn hoặc bằng 0.")
+            if not self.edit_change_text and not comment:
+                return [rx.toast.warning("Hãy sửa ít nhất một số lượng hoặc ghi lý do điều chỉnh."), rx.set_focus("manager-comment")]
+        self.confirm_action = action
+
+    def close_confirm(self):
+        self.confirm_action = ""
+
+    @rx.var
+    def confirm_title(self) -> str:
+        code = self.current_proposal.get("code", "")
+        return {
+            "APPROVE": f"Phê duyệt phiếu {code}?",
+            "REJECT": f"Từ chối phiếu {code}?",
+            "MODIFY": f"Gửi điều chỉnh cho phiếu {code}?",
+        }.get(self.confirm_action, "")
+
+    @rx.var
+    def confirm_body(self) -> str:
+        p = self.current_proposal
+        if self.confirm_action == "APPROVE":
+            n = int(p.get("n_suppliers", 0) or 0)
+            return (
+                f"Hệ thống sẽ tạo {n} đơn mua hàng (mỗi nhà cung cấp một đơn) với tổng {p.get('total_fmt', '')}. "
+                "Quyết định được ghi vào lịch sử duyệt và không xóa được."
+            )
+        if self.confirm_action == "REJECT":
+            return "Phiếu sẽ chuyển sang Từ chối, không tạo đơn mua hàng. Lý do của bạn được lưu vào lịch sử duyệt."
+        if self.confirm_action == "MODIFY":
+            change = self.edit_change_text or "không đổi số lượng"
+            return f"Thay đổi: {change}. Tổng mới dự kiến {self.edit_total_fmt}. Phiếu chuyển sang Đã sửa và vẫn cần duyệt lại."
+        return ""
+
+    def confirm_proposal_action(self):
+        action = self.confirm_action
+        self.confirm_action = ""
+        if action == "MODIFY":
+            return State.submit_modify
+        if action in ("APPROVE", "REJECT"):
+            return State.handle_proposal_action(action)
+
+    async def submit_modify(self):
+        """Gửi điều chỉnh số lượng. Thử PUT /proposals/{id}/details (đề xuất cho Backend);
+        nếu Backend chưa có API đó thì ghi rõ thay đổi vào ý kiến của hành động MODIFY để không mất vết."""
+        pid = self.current_proposal.get("id")
+        if not pid:
+            return
+        changes = [
+            {"ma_chi_tiet": r["detail_id"], "so_luong_de_xuat": self._parse_qty(r["input"])}
+            for r in self.edit_lines if r["changed"]
+        ]
+        change_text = self.edit_change_text
+        comment = self.proposal_comment.strip()
+        self.acting = True
+        yield
+        saved_on_server = False
+        try:
+            async with self._client() as client:
+                if changes:
+                    res = await client.put(f"/proposals/{pid}/details", json={"details": changes})
+                    if res.status_code == 200:
+                        saved_on_server = True
+                    elif not self._is_missing_route(res):
+                        yield rx.toast.error(f"Chưa lưu được số lượng mới: {res.text[:200]}")
+                        return
+                y_kien = comment or "Điều chỉnh số lượng đề xuất."
+                if change_text:
+                    y_kien += f" | Điều chỉnh: {change_text}"
+                res = await client.post(
+                    f"/proposals/{pid}/action",
+                    json={"hanh_dong": "MODIFY", "nguoi_duyet": self.user_name or "Quản lý cửa hàng", "y_kien": y_kien},
+                )
+            if res.status_code == 200:
+                self.current_proposal = enrich_proposal(res.json())
+                self.proposal_comment = ""
+                self.edit_mode = False
+                self.edit_qty = {}
+                if changes and not saved_on_server:
+                    yield rx.toast.info("Đã ghi đề nghị điều chỉnh vào lịch sử duyệt. Backend chưa có API lưu số lượng mới (PUT /proposals/{id}/details).")
+                else:
+                    yield rx.toast.success(f"Đã gửi điều chỉnh phiếu {self.current_proposal.get('code')}. Phiếu cần được duyệt lại.")
+            elif res.status_code == 403:
+                yield rx.toast.error("Bạn không có quyền thực hiện thao tác này.")
             else:
                 yield rx.toast.error(f"Thao tác thất bại: {res.text[:200]}")
         except Exception as e:
