@@ -12,27 +12,41 @@ LINE_COLS = [("Nguyên liệu / Nhà cung cấp", "47%"), ("Số lượng", "16%
 P = State.current_proposal
 
 
+def _step(label_done, label_todo, done, current) -> rx.Component:
+    """Một bước của vòng đời: xanh khi xong, đậm khi đang ở bước này, xám khi chưa tới."""
+    todo_color = rx.cond(current, t.INK, t.MUTED) if isinstance(current, rx.Var) else (t.INK if current else t.MUTED)
+    return rx.text(
+        rx.cond(done, label_done, label_todo),
+        font_size="13px",
+        font_weight="600",
+        color=rx.cond(done, t.PRIMARY, todo_color),
+        white_space="pre",
+    )
+
+
 def workflow_status() -> rx.Component:
-    done = P["status"] != "CHO_DUYET"
+    """Vòng đời phiếu: AI lập phiếu -> Quản lý thẩm định -> Tạo đơn mua -> Nhận hàng nhập kho."""
+    decided = (P["status"] == "DA_DUYET") | (P["status"] == "TU_CHOI")
     approved = P["status"] == "DA_DUYET"
+    arrow = rx.text("→", color=t.SUBTLE)
     return ui.card(
         rx.hstack(
             rx.text("✓  AI đã phân tích", font_size="13px", font_weight="600", color=t.PRIMARY, white_space="pre"),
-            rx.text("→", color=t.SUBTLE),
-            rx.text(
-                rx.cond(done, "✓  Quản lý thẩm định", "02  Quản lý thẩm định"),
-                font_size="13px",
-                font_weight="600",
-                color=rx.cond(done, t.PRIMARY, t.INK),
-                white_space="pre",
+            arrow,
+            _step(
+                rx.cond(P["status"] == "TU_CHOI", "✕  Quản lý đã từ chối", "✓  Quản lý đã thẩm định"),
+                rx.cond(P["status"] == "DA_SUA", "02  Đã sửa · chờ duyệt lại", "02  Quản lý thẩm định"),
+                decided,
+                ~decided,
             ),
-            rx.text("→", color=t.SUBTLE),
-            rx.text(
-                rx.cond(approved, "✓  Đã tạo đơn sau khi duyệt", "03  Tạo đơn sau khi duyệt"),
-                font_size="13px",
-                font_weight="500",
-                color=rx.cond(approved, t.PRIMARY, t.MUTED),
-                white_space="pre",
+            arrow,
+            _step("✓  Đã tạo " + State.current_orders.length().to_string() + " đơn mua", "03  Tạo đơn mua hàng", approved, False),
+            arrow,
+            rx.link(
+                rx.text("04  Nhận hàng & nhập kho", font_size="13px", font_weight="500", color=rx.cond(approved, t.PRIMARY, t.MUTED), white_space="pre"),
+                href="/orders",
+                underline="none",
+                pointer_events=rx.cond(approved, "auto", "none"),
             ),
             width="100%",
             justify="between",
@@ -85,18 +99,68 @@ def line_row(l: rx.Var) -> rx.Component:
     )
 
 
+def edit_row(l: rx.Var) -> rx.Component:
+    """Dòng ở chế độ sửa: ô nhập số lượng, thành tiền tính lại ngay."""
+    return ui.table_row(
+        ui.cell(
+            rx.vstack(
+                rx.text(l["ten"], font_size="14px", font_weight="600", color=t.INK),
+                rx.text(l["ncc"], font_size="12px", color=t.MUTED),
+                rx.cond(l["changed"], rx.text("Gốc: " + l["so_luong"].to(str), font_size="11px", color=t.WARNING), rx.fragment()),
+                spacing="0",
+                gap="4px",
+                align_items="start",
+            ),
+            LINE_COLS[0][1],
+            padding_right="12px",
+        ),
+        ui.cell(
+            rx.hstack(
+                rx.input(
+                    value=l["input"],
+                    on_change=lambda v: State.set_edit_qty(l["key"], v),
+                    type="text",
+                    input_mode="decimal",
+                    width="78px",
+                    height="34px",
+                    aria_label="Số lượng mới",
+                    color_scheme=rx.cond(l["valid"], "blue", "red"),
+                    border_color=rx.cond(l["valid"], rx.cond(l["changed"], t.WARNING, t.BORDER_STRONG), t.DANGER),
+                ),
+                rx.text(l["unit"], font_size="12px", color=t.MUTED),
+                align="center",
+                gap="6px",
+                spacing="0",
+            ),
+            LINE_COLS[1][1],
+        ),
+        ui.cell(l["don_gia"], LINE_COLS[2][1]),
+        ui.cell(l["new_total_fmt"], LINE_COLS[3][1], font_weight="600", color=rx.cond(l["changed"], t.WARNING, t.INK)),
+        height="78px",
+        padding_x="0",
+        _hover={},
+        background=rx.cond(l["changed"], t.WARNING_SOFT, "transparent"),
+    )
+
+
 def line_items() -> rx.Component:
     return ui.card(
         rx.hstack(
             rx.text("Chi tiết nguyên liệu", font_size="16px", font_weight="600", color=t.INK),
+            rx.cond(State.edit_mode, ui.pill("Đang chỉnh sửa", tone="warning", border_radius="4px", font_size="11px"), rx.fragment()),
             rx.spacer(),
             rx.cond(
                 State.current_is_pending & State.can_approve,
-                ui.text_link("Chỉnh sửa số lượng", on_click=rx.set_focus("manager-comment"), font_size="12px"),
+                rx.cond(
+                    State.edit_mode,
+                    ui.text_link("Hủy chỉnh sửa", on_click=State.cancel_edit, font_size="12px", color=t.MUTED),
+                    ui.text_link("Chỉnh sửa số lượng", on_click=State.start_edit, font_size="12px"),
+                ),
                 rx.fragment(),
             ),
             width="100%",
             align="center",
+            gap="10px",
         ),
         rx.box(
             rx.box(
@@ -107,12 +171,26 @@ def line_items() -> rx.Component:
                     border_bottom=f"1px solid {t.BORDER}",
                     spacing="0",
                 ),
-                rx.foreach(State.current_lines, line_row),
+                rx.cond(
+                    State.current_lines.length() > 0,
+                    rx.cond(State.edit_mode, rx.foreach(State.edit_lines, edit_row), rx.foreach(State.current_lines, line_row)),
+                    ui.empty_state("Phiếu chưa có dòng nguyên liệu nào."),
+                ),
                 min_width="560px",
             ),
             overflow_x="auto",
             width="100%",
             margin_top="19px",
+        ),
+        rx.cond(
+            State.edit_mode,
+            rx.text(
+                "Số lượng mới sẽ được ghi vào lịch sử duyệt. Phiếu chuyển sang trạng thái Đã sửa và cần duyệt lại.",
+                font_size="12px",
+                color=t.MUTED,
+                margin_top="12px",
+            ),
+            rx.fragment(),
         ),
         padding="17px 20px 10px 20px",
         min_height="235px",
@@ -173,7 +251,8 @@ def order_summary() -> rx.Component:
         rx.box(ui.info_row("Tạm tính · " + P["n_items"].to_string() + " nguyên liệu", P["total_fmt"]), width="100%", margin_top="25px"),
         ui.divider(margin="20px 0 22px 0"),
         ui.eyebrow("TỔNG TIỀN DỰ KIẾN"),
-        rx.text(P["total_fmt"], font_size="34px", font_weight="600", color=t.INK, line_height="45px", margin_top="10px"),
+        rx.text(rx.cond(State.edit_mode, State.edit_total_fmt, P["total_fmt"]), font_size="34px", font_weight="600", color=rx.cond(State.edit_mode, t.WARNING, t.INK), line_height="45px", margin_top="10px"),
+        rx.cond(State.edit_mode, rx.text("Trước khi sửa: " + P["total_fmt"].to(str), font_size="12px", color=t.MUTED, margin_top="4px"), rx.fragment()),
         rx.text("Giá theo báo giá mới nhất của nhà cung cấp.", font_size="12px", color=t.MUTED, margin_top="10px"),
         rx.text("Chưa bao gồm phí phát sinh (nếu có).", font_size="12px", color=t.MUTED, margin_top="6px"),
         padding="19px 22px",
@@ -198,6 +277,51 @@ def checks() -> rx.Component:
     )
 
 
+def orders_card() -> rx.Component:
+    """Sau khi duyệt: các đơn mua hàng Backend đã sinh cho từng nhà cung cấp."""
+    return rx.cond(
+        P["status"] == "DA_DUYET",
+        ui.card(
+            rx.hstack(
+                rx.text("Đơn mua hàng đã tạo", font_size="16px", font_weight="600", color=t.INK),
+                rx.spacer(),
+                ui.text_link("Xem tất cả  →", href="/orders", font_size="12px", white_space="pre"),
+                width="100%",
+                align="center",
+            ),
+            rx.cond(
+                State.current_orders.length() > 0,
+                rx.vstack(
+                    rx.foreach(
+                        State.current_orders,
+                        lambda o: rx.hstack(
+                            rx.vstack(
+                                rx.text(o["code"].to(str) + " · " + o["supplier"].to(str), font_size="13px", font_weight="600", color=t.INK),
+                                rx.text("Dự kiến giao " + o["due"].to(str) + " · " + o["total_fmt"].to(str), font_size="12px", color=t.MUTED),
+                                spacing="0",
+                                gap="3px",
+                                align_items="start",
+                            ),
+                            rx.spacer(),
+                            ui.pill(o["status_label"], tone=o["tone"], border_radius="4px", font_size="11px"),
+                            width="100%",
+                            align="center",
+                            padding="10px 0",
+                            border_bottom=f"1px solid {t.BORDER}",
+                        ),
+                    ),
+                    spacing="0",
+                    width="100%",
+                    margin_top="10px",
+                ),
+                rx.text("Chưa thấy đơn mua hàng. Hãy tải lại trang sau ít phút.", font_size="13px", color=t.MUTED, margin_top="12px"),
+            ),
+            padding="18px 22px",
+        ),
+        rx.fragment(),
+    )
+
+
 def hitl_notice() -> rx.Component:
     return rx.box(
         rx.text(
@@ -206,7 +330,7 @@ def hitl_notice() -> rx.Component:
                 ("CHO_DUYET", "Đang chờ quyết định của bạn"),
                 ("DA_DUYET", "Đề xuất đã được phê duyệt"),
                 ("TU_CHOI", "Đề xuất đã bị từ chối"),
-                ("DA_SUA", "Đề xuất cần điều chỉnh"),
+                ("DA_SUA", "Đã điều chỉnh, chờ duyệt lại"),
                 "Trạng thái đề xuất",
             ),
             font_size="15px",
@@ -230,11 +354,34 @@ def hitl_notice() -> rx.Component:
 
 
 def approval_actions() -> rx.Component:
+    buttons = rx.cond(
+        State.edit_mode,
+        rx.hstack(
+            ui.secondary_button("Hủy chỉnh sửa", width="150px", on_click=State.cancel_edit, disabled=State.acting),
+            ui.primary_button("Gửi điều chỉnh  →", width="190px", white_space="pre", background=t.WARNING, _hover={"background": "#93370D"}, on_click=State.open_confirm("MODIFY"), disabled=State.acting),
+            gap="12px",
+            wrap="wrap",
+        ),
+        rx.hstack(
+            ui.secondary_button("Từ chối", color=t.DANGER, width="120px", justify_content="flex-start", on_click=State.open_confirm("REJECT"), disabled=State.acting),
+            ui.secondary_button("Chỉnh sửa số lượng", width="190px", justify_content="flex-start", on_click=State.start_edit, disabled=State.acting),
+            ui.primary_button(
+                rx.cond(State.acting, "Đang xử lý…", "Duyệt đề xuất  →"),
+                width="192px",
+                justify_content="flex-start",
+                white_space="pre",
+                on_click=State.open_confirm("APPROVE"),
+                disabled=State.acting,
+            ),
+            gap="12px",
+            wrap="wrap",
+        ),
+    )
     return ui.card(
         rx.hstack(
             rx.vstack(
                 rx.text("Quyết định thuộc về quản lý", font_size="15px", font_weight="600", color=t.INK),
-                rx.text("Mọi thao tác đều được lưu vết.", font_size="12px", color=t.MUTED),
+                rx.text("Mọi thao tác đều được lưu vết. Từ chối cần ghi lý do.", font_size="12px", color=t.MUTED),
                 spacing="0",
                 gap="9px",
                 align_items="start",
@@ -242,13 +389,7 @@ def approval_actions() -> rx.Component:
             rx.spacer(),
             rx.cond(
                 State.current_is_pending & State.can_approve,
-                rx.hstack(
-                    ui.secondary_button("Từ chối", color=t.DANGER, width="120px", justify_content="flex-start", on_click=State.handle_proposal_action("REJECT"), disabled=State.acting),
-                    ui.secondary_button("Chỉnh sửa số lượng", width="190px", justify_content="flex-start", on_click=State.handle_proposal_action("MODIFY"), disabled=State.acting),
-                    ui.primary_button("Duyệt đề xuất  →", width="192px", justify_content="flex-start", white_space="pre", on_click=State.handle_proposal_action("APPROVE"), disabled=State.acting),
-                    gap="12px",
-                    wrap="wrap",
-                ),
+                buttons,
                 ui.pill(P["status_label"].to(str), tone=P["tone"], border_radius="4px"),
             ),
             width="100%",
@@ -257,6 +398,44 @@ def approval_actions() -> rx.Component:
             gap="12px",
         ),
         padding="15px 20px",
+    )
+
+
+def confirm_dialog() -> rx.Component:
+    """Hộp xác nhận trước khi ghi quyết định (không hoàn tác được)."""
+    return rx.alert_dialog.root(
+        rx.alert_dialog.content(
+            rx.alert_dialog.title(State.confirm_title),
+            rx.alert_dialog.description(State.confirm_body, font_size="14px", color=t.TEXT, line_height="20px"),
+            rx.cond(
+                State.proposal_comment != "",
+                rx.box(
+                    rx.text("Ý kiến của bạn", font_size="11px", font_weight="600", color=t.SUBTLE),
+                    rx.text(State.proposal_comment, font_size="13px", color=t.INK, margin_top="4px"),
+                    background=t.SURFACE_MUTED,
+                    border_radius=t.RADIUS_SM,
+                    padding="10px 12px",
+                    margin_top="12px",
+                ),
+                rx.fragment(),
+            ),
+            rx.hstack(
+                rx.alert_dialog.cancel(ui.secondary_button("Quay lại", on_click=State.close_confirm)),
+                rx.alert_dialog.action(
+                    ui.primary_button(
+                        rx.match(State.confirm_action, ("APPROVE", "Xác nhận duyệt"), ("REJECT", "Xác nhận từ chối"), "Xác nhận gửi"),
+                        background=rx.match(State.confirm_action, ("REJECT", t.DANGER), ("MODIFY", t.WARNING), t.PRIMARY),
+                        on_click=State.confirm_proposal_action,
+                    )
+                ),
+                justify="end",
+                gap="10px",
+                margin_top="20px",
+            ),
+            max_width="480px",
+        ),
+        open=State.confirm_action != "",
+        on_open_change=lambda _open: State.close_confirm(),
     )
 
 
@@ -285,13 +464,14 @@ def proposal_detail_page() -> rx.Component:
                 workflow_status(),
                 rx.grid(
                     rx.vstack(ai_explanation(), line_items(), manager_feedback(), spacing="0", gap="20px", width="100%"),
-                    rx.vstack(order_summary(), checks(), hitl_notice(), spacing="0", gap="20px", width="100%"),
+                    rx.vstack(order_summary(), orders_card(), checks(), hitl_notice(), spacing="0", gap="20px", width="100%"),
                     grid_template_columns=rx.breakpoints(initial="1fr", lg="744fr 384fr"),
                     gap="20px",
                     width="100%",
                     margin_bottom="20px",
                 ),
                 approval_actions(),
+                confirm_dialog(),
                 spacing="0",
                 width="100%",
                 align_items="start",

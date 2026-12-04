@@ -9,7 +9,9 @@ NAV_ITEMS = [
     ("inventory", "Quản lý kho", "box", "/inventory"),
     ("forecast", "Dự báo nhu cầu", "chart-line", "/forecast"),
     ("suppliers", "Nhà cung cấp", "truck", "/suppliers"),
+    ("ai-agent", "Trợ lý AI", "sparkles", "/ai-agent"),
     ("proposals", "Đề xuất mua hàng", "file-text", "/proposals"),
+    ("orders", "Đơn mua hàng", "shopping-cart", "/orders"),
     ("history", "Lịch sử duyệt", "clock", "/history"),
 ]
 
@@ -104,11 +106,11 @@ def sidebar(active_page: str = "dashboard") -> rx.Component:
             width="196px",
         ),
         # Menu
-        rx.text("VẬN HÀNH", font_size="10px", font_weight="600", color=t.NAVY_MUTED, letter_spacing="0.04em", padding="32px 24px 15px 24px"),
+        rx.text("VẬN HÀNH", font_size="10px", font_weight="600", color=t.NAVY_MUTED, letter_spacing="0.04em", padding="26px 24px 12px 24px"),
         rx.vstack(
             *[nav_item(k, label, icon, href, active=(k == active_page)) for k, label, icon, href in NAV_ITEMS],
             spacing="0",
-            gap="6px",
+            gap="4px",
             width="100%",
             padding_x="12px",
         ),

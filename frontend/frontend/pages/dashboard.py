@@ -6,6 +6,7 @@ from frontend import theme as t
 from frontend.components import ui
 from frontend.components.header import layout
 from frontend.state import State
+from frontend.state_workflow import OrderState
 
 
 def kpi(title, value, hint, hint_color) -> rx.Component:
@@ -166,6 +167,54 @@ def watchlist() -> rx.Component:
     )
 
 
+def pipeline() -> rx.Component:
+    """Tuần 10 · Quy trình mua hàng End-to-End: số việc đang nằm ở từng bước."""
+
+    def stage(num: str, title: str, value, hint: str, href: str, color: str) -> rx.Component:
+        return rx.link(
+            rx.vstack(
+                rx.text(num + "  " + title, font_size="12px", font_weight="600", color=t.MUTED, white_space="pre"),
+                rx.text(value, font_size="26px", font_weight="700", color=color, line_height="32px"),
+                rx.text(hint, font_size="11.5px", color=t.MUTED),
+                spacing="0",
+                gap="2px",
+                align_items="start",
+                padding="12px 14px",
+                border_radius=t.RADIUS_SM,
+                background=t.SURFACE_MUTED,
+                width="100%",
+                height="100%",
+                _hover={"background": t.PRIMARY_SOFT},
+            ),
+            href=href,
+            underline="none",
+            width="100%",
+        )
+
+    return ui.card(
+        rx.hstack(
+            rx.text("Quy trình mua hàng hôm nay", font_size="16px", font_weight="600", color=t.INK),
+            rx.spacer(),
+            ui.text_link("Đơn mua hàng  →", href="/orders", font_size="12px", white_space="pre"),
+            width="100%",
+            align="center",
+        ),
+        rx.grid(
+            stage("01", "Thiếu hàng", State.kpi_shortage, "Dưới điểm đặt hàng", "/inventory", t.DANGER),
+            stage("02", "Chờ duyệt", State.kpi_pending, "Phiếu AI đã lập", "/proposals", t.INK),
+            stage("03", "Đơn chờ giao", ui.pad2(OrderState.order_counts["CHO_GIAO"].to(int)), "Đã gửi nhà cung cấp", "/orders", t.PRIMARY),
+            stage("04", "Trễ hẹn", ui.pad2(OrderState.order_counts["QUA_HAN"].to(int)), "Cần liên hệ NCC", "/orders", t.WARNING),
+            stage("05", "Đã nhập kho", ui.pad2(OrderState.order_counts["HOAN_THANH"].to(int)), "Tồn kho đã cộng", "/orders", t.SUCCESS),
+            columns=rx.breakpoints(initial="2", md="5"),
+            gap="12px",
+            width="100%",
+            margin_top="14px",
+        ),
+        padding="16px 20px 18px 20px",
+        margin_bottom="20px",
+    )
+
+
 def dashboard_page() -> rx.Component:
     return layout(
         rx.vstack(
@@ -191,6 +240,7 @@ def dashboard_page() -> rx.Component:
                 margin_bottom="20px",
             ),
             alert_banner(),
+            pipeline(),
             rx.grid(
                 forecast_mini_chart(),
                 ai_recommendation(),

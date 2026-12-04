@@ -4,12 +4,23 @@ import math
 import os
 import typing
 from datetime import date, datetime
+from decimal import Decimal, ROUND_HALF_UP
 
 import httpx
 import reflex as rx
 
+from frontend import orders as od
 from frontend import replenishment as rp
-from frontend.permissions import AUTH_ENABLED, CAN_APPROVE, HOME_PAGE, PAGE_ACCESS, ROLE_LABELS, ROLE_SHORT
+from frontend.permissions import (
+    AUTH_ENABLED,
+    CAN_APPROVE,
+    CAN_RECEIVE,
+    CAN_RUN_AGENT,
+    HOME_PAGE,
+    PAGE_ACCESS,
+    ROLE_LABELS,
+    ROLE_SHORT,
+)
 
 API_BASE = os.getenv("NEXT_PUBLIC_API_URL", os.getenv("API_URL", "http://localhost:8000/api/v1"))
 
@@ -116,6 +127,28 @@ def _is_discrete_unit(unit: str) -> bool:
     return str(unit or "").strip().lower() in DISCRETE_UNITS
 
 
+def _round_half_up(v: typing.Any) -> int:
+    """Làm tròn số nguyên chuẩn (>= 0.5 làm tròn lên, < 0.5 làm tròn xuống)."""
+    x = _f(v)
+    if not math.isfinite(x):
+        return 0
+    return int(Decimal(str(x)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
+def _qty_for_unit(v: typing.Any, unit: str, decimals: int = 2) -> float:
+    """Đơn vị đóng gói rời rạc (chai, hộp, lon, cái, túi...) làm tròn số nguyên; đơn vị cân/đo giữ thập phân."""
+    if _is_discrete_unit(unit):
+        return float(_round_half_up(v))
+    return round(_f(v), decimals)
+
+
+def fmt_qty(v: typing.Any, unit: str, decimals: int = 2) -> str:
+    """Định dạng số lượng theo đơn vị: đơn vị rời rạc hiển thị số nguyên (>= 0,5 lên; < 0,5 xuống)."""
+    if _is_discrete_unit(unit):
+        return fmt_num(_round_half_up(v), 0)
+    return fmt_num(v, decimals)
+
+
 def _round_restock_qty(qty: float, unit: str) -> float:
     """Làm tròn lên số nguyên cho đơn vị đóng gói rời rạc (chai, hộp, lon, cái, túi...)."""
     if _is_discrete_unit(unit):
@@ -157,11 +190,11 @@ def enrich_ingredient(i: Row) -> Row:
     return {
         **i,
         "ma": str(i.get("ma_nguyen_lieu", "")),
-        "ton_fmt": fmt_num(i.get("ton_kho_hien_tai")),
-        "an_toan_fmt": fmt_num(i.get("muc_ton_an_toan")),
-        "rop_fmt": fmt_num(i.get("diem_dat_hang_lai_rop")),
-        "du_bao_fmt": fmt_num(i.get("nhu_cau_du_bao_7ngay")),
-        "bo_sung_fmt": fmt_num(i.get("so_luong_can_bo_sung")) + " " + unit,
+        "ton_fmt": fmt_qty(i.get("ton_kho_hien_tai"), unit),
+        "an_toan_fmt": fmt_qty(i.get("muc_ton_an_toan"), unit),
+        "rop_fmt": fmt_qty(i.get("diem_dat_hang_lai_rop"), unit),
+        "du_bao_fmt": fmt_qty(i.get("nhu_cau_du_bao_7ngay"), unit),
+        "bo_sung_fmt": fmt_qty(i.get("so_luong_can_bo_sung"), unit) + " " + unit,
         "status_key": key,
         "status_label": label,
         "tone": tone,
@@ -178,9 +211,15 @@ def enrich_proposal(p: Row) -> Row:
     for d in details:
         unit = d.get("don_vi_tinh", "")
         lines.append({
+            "detail_id": int(_f(d.get("ma_chi_tiet"))),
+            "ing_id": int(_f(d.get("ma_nguyen_lieu"))),
+            "ncc_id": int(_f(d.get("ma_nha_cung_cap"))),
+            "unit": unit,
+            "qty_raw": _f(d.get("so_luong_de_xuat")),
+            "price_raw": _f(d.get("don_gia_du_kien")),
             "ten": d.get("ten_nguyen_lieu", ""),
             "ncc": d.get("ten_nha_cung_cap", "") or "",
-            "so_luong": fmt_num(d.get("so_luong_de_xuat")) + " " + unit,
+            "so_luong": fmt_qty(d.get("so_luong_de_xuat"), unit) + " " + unit,
             "don_gia": fmt_money(d.get("don_gia_du_kien")),
             "thanh_tien": fmt_money(d.get("thanh_tien")),
             "ly_do": d.get("ly_do_de_xuat") or "",
@@ -278,6 +317,11 @@ class State(rx.State):
     current_proposal: Row = {}
     proposal_comment: str = ""
     acting: bool = False
+    # Tuần 8: sửa số lượng, xác nhận trước khi duyệt/từ chối, đơn mua sinh ra từ phiếu
+    edit_mode: bool = False
+    edit_qty: dict[str, str] = {}
+    confirm_action: str = ""   # "" | APPROVE | REJECT | MODIFY
+    current_orders: list[Row] = []
 
     # Lịch sử duyệt
     history_search: str = ""
@@ -312,7 +356,7 @@ class State(rx.State):
 
         return httpx.AsyncClient(
             base_url=API_BASE,
-            timeout=15.0,
+            timeout=45.0,
             headers=headers,
             event_hooks={"response": [_flag_401]},
         )
@@ -464,6 +508,18 @@ class State(rx.State):
             return True
         return self.user_role in CAN_APPROVE
 
+    @rx.var
+    def can_receive(self) -> bool:
+        if not AUTH_ENABLED:
+            return True
+        return self.user_role in CAN_RECEIVE
+
+    @rx.var
+    def can_run_agent(self) -> bool:
+        if not AUTH_ENABLED:
+            return True
+        return self.user_role in CAN_RUN_AGENT
+
     # ==========================================
     # TẢI DỮ LIỆU THEO TRANG
     # ==========================================
@@ -567,8 +623,9 @@ class State(rx.State):
     def _default_qty(self, ingredient_id: str) -> str:
         for i in self.ingredients:
             if str(i.get("ma_nguyen_lieu")) == ingredient_id:
+                unit = i.get("don_vi_tinh", "")
                 need = _f(i.get("so_luong_can_bo_sung")) or _f(i.get("nhu_cau_du_bao_7ngay"))
-                return fmt_num(need)
+                return fmt_qty(need, unit)
         return "1"
 
     async def load_proposals(self):
@@ -593,6 +650,10 @@ class State(rx.State):
         raw = str(self.router.url.path or "").rstrip("/").split("/")[-1]
         self.current_proposal = {}
         self.proposal_comment = ""
+        self.edit_mode = False
+        self.edit_qty = {}
+        self.confirm_action = ""
+        self.current_orders = []
         if not raw.isdigit():
             return rx.redirect("/proposals")
         self.is_loading = True
@@ -600,6 +661,8 @@ class State(rx.State):
             async with self._client() as client:
                 data = await self._get(client, f"/proposals/{raw}")
                 self.stats = await self._get(client, "/dashboard/stats") or self.stats
+                if data and data.get("trang_thai") == "DA_DUYET":
+                    self.current_orders = await self._load_orders_of(client, raw)
             if data is None:
                 self.is_loading = False
                 return [rx.toast.error(f"Không tìm thấy phiếu đề xuất #{raw}."), rx.redirect("/proposals")]
@@ -704,9 +767,9 @@ class State(rx.State):
         i = min(shortage, key=lambda x: _f(x.get("ton_kho_hien_tai")) / max(_f(x.get("diem_dat_hang_lai_rop")), 1))
         unit = i.get("don_vi_tinh", "")
         text = (
-            f"{short_name(i.get('ten_nguyen_lieu', ''))} chỉ còn {fmt_num(i.get('ton_kho_hien_tai'))} {unit}, "
-            f"trong khi nhu cầu 7 ngày tới là {fmt_num(i.get('nhu_cau_du_bao_7ngay'))} {unit}. "
-            f"Đề xuất mua {fmt_num(i.get('so_luong_can_bo_sung'))} {unit} để duy trì tồn an toàn {fmt_num(i.get('muc_ton_an_toan'))} {unit}."
+            f"{short_name(i.get('ten_nguyen_lieu', ''))} chỉ còn {fmt_qty(i.get('ton_kho_hien_tai'), unit)} {unit}, "
+            f"trong khi nhu cầu 7 ngày tới là {fmt_qty(i.get('nhu_cau_du_bao_7ngay'), unit)} {unit}. "
+            f"Đề xuất mua {fmt_qty(i.get('so_luong_can_bo_sung'), unit)} {unit} để duy trì tồn an toàn {fmt_qty(i.get('muc_ton_an_toan'), unit)} {unit}."
         )
         pending = [p for p in self.proposals if p.get("trang_thai") == "CHO_DUYET"]
         href = f"/proposals/{pending[0].get('ma_phieu_de_xuat')}" if pending else "/proposals"
@@ -743,27 +806,31 @@ class State(rx.State):
 
     @rx.var
     def active_forecast_data(self) -> list[Row]:
-        """Điểm dữ liệu biểu đồ: kèm nhãn 'T+n' và nhãn giá trị '2,1 kg'."""
+        """Điểm dữ liệu biểu đồ: kèm nhãn 'T+n' và nhãn giá trị '2,1 kg' / '10 chai'."""
         unit = self.active_forecast_unit
+        discrete = _is_discrete_unit(unit)
         rows = []
         for idx, p in enumerate(self.active_forecast_info.get("du_lieu_7ngay", []) or []):
             conf = _f(p.get("do_tin_cay"))
+            qty = _qty_for_unit(p.get("so_luong"), unit, 2)
             rows.append({
                 "ngay": p.get("ngay", ""),
                 "t": f"T+{idx + 1}",
-                "so_luong": round(_f(p.get("so_luong")), 2),
-                "nhan": f"{fmt_num(p.get('so_luong'), 1)} {unit}",
+                "so_luong": int(qty) if discrete else qty,
+                "nhan": f"{fmt_qty(p.get('so_luong'), unit, 1)} {unit}",
                 "do_tin_cay_pct": round(conf * 100 if conf <= 1 else conf),
             })
         return rows
 
     @rx.var
     def forecast_total_fmt(self) -> str:
-        return f"{fmt_num(self.active_forecast_info.get('tong_nhu_cau_7ngay'), 1)} {self.active_forecast_unit}"
+        unit = self.active_forecast_unit
+        return f"{fmt_qty(self.active_forecast_info.get('tong_nhu_cau_7ngay'), unit, 1)} {unit}"
 
     @rx.var
     def forecast_avg_fmt(self) -> str:
-        return f"{fmt_num(self.active_forecast_info.get('trung_binh_ngay'))} {self.active_forecast_unit}"
+        unit = self.active_forecast_unit
+        return f"{fmt_qty(self.active_forecast_info.get('trung_binh_ngay'), unit, 2)} {unit}"
 
     @rx.var
     def forecast_confidence(self) -> str:
@@ -807,18 +874,18 @@ class State(rx.State):
     def replenishment(self) -> Row:
         """Từ dự báo đến lượng cần mua: nhu cầu 7 ngày + tồn an toàn − tồn hiện tại − hàng đang về."""
         unit = self.active_forecast_unit
-        demand = _f(self.active_forecast_info.get("tong_nhu_cau_7ngay"))
+        demand = _qty_for_unit(self.active_forecast_info.get("tong_nhu_cau_7ngay"), unit, 2)
         ing = next((i for i in self.ingredients if str(i.get("ma_nguyen_lieu")) == str(self.selected_forecast_id)), {})
-        safety = _f(ing.get("muc_ton_an_toan"))
-        current = _f(ing.get("ton_kho_hien_tai"))
+        safety = _qty_for_unit(ing.get("muc_ton_an_toan"), unit, 2)
+        current = _qty_for_unit(ing.get("ton_kho_hien_tai"), unit, 2)
         incoming = 0.0
-        need = max(demand + safety - current - incoming, 0)
+        need = _qty_for_unit(max(demand + safety - current - incoming, 0), unit, 2)
         return {
-            "demand": f"{fmt_num(demand)} {unit}",
-            "safety": f"+ {fmt_num(safety)} {unit}",
-            "current": f"− {fmt_num(current)} {unit}",
-            "incoming": f"− {fmt_num(incoming)} {unit}",
-            "need": f"= {fmt_num(need)} {unit}",
+            "demand": f"{fmt_qty(demand, unit)} {unit}",
+            "safety": f"+ {fmt_qty(safety, unit)} {unit}",
+            "current": f"− {fmt_qty(current, unit)} {unit}",
+            "incoming": f"− {fmt_qty(incoming, unit)} {unit}",
+            "need": f"= {fmt_qty(need, unit)} {unit}",
         }
 
     def export_forecast(self):
@@ -826,9 +893,12 @@ class State(rx.State):
         w = csv.writer(buf)
         w.writerow(["Nguyên liệu", "Ngày", "Nhu cầu dự báo", "Đơn vị", "Độ tin cậy (%)", "Phương pháp"])
         for item in self.forecast_summary:
+            unit = item.get("don_vi_tinh", "")
+            discrete = _is_discrete_unit(unit)
             for p in item.get("du_lieu_7ngay", []) or []:
                 conf = _f(p.get("do_tin_cay"))
-                w.writerow([item.get("ten_nguyen_lieu"), p.get("ngay"), p.get("so_luong"), item.get("don_vi_tinh"),
+                qty = _qty_for_unit(p.get("so_luong"), unit, 2)
+                w.writerow([item.get("ten_nguyen_lieu"), p.get("ngay"), int(qty) if discrete else qty, unit,
                             round(conf * 100 if conf <= 1 else conf), item.get("phuong_phap")])
         return rx.download(data="﻿" + buf.getvalue(), filename="bao_cao_du_bao_7_ngay.csv")
 
@@ -1599,7 +1669,8 @@ class State(rx.State):
                 detail = res.json().get("detail", res.text) if res.headers.get("content-type", "").startswith("application/json") else res.text
                 yield rx.toast.info(f"AI chưa tạo đề xuất: {detail}")
         except Exception as e:
-            yield rx.toast.error(f"Lỗi kết nối: {e}")
+            err_detail = str(e).strip() or type(e).__name__
+            yield rx.toast.error(f"Lỗi kết nối ({err_detail})")
         finally:
             self.generating = False
 
@@ -1608,7 +1679,8 @@ class State(rx.State):
 
     @rx.var
     def current_is_pending(self) -> bool:
-        return self.current_proposal.get("status") == "CHO_DUYET"
+        """Phiếu còn chờ quyết định: CHỜ DUYỆT hoặc ĐÃ SỬA (sau khi điều chỉnh vẫn cần duyệt lại)."""
+        return self.current_proposal.get("status") in ("CHO_DUYET", "DA_SUA")
 
     @rx.var
     def current_lines(self) -> list[Row]:
@@ -1663,7 +1735,199 @@ class State(rx.State):
                 verb = {"APPROVE": "phê duyệt", "REJECT": "từ chối", "MODIFY": "yêu cầu điều chỉnh"}.get(action, "cập nhật")
                 self.current_proposal = enrich_proposal(res.json())
                 self.proposal_comment = ""
-                yield rx.toast.success(f"Đã {verb} phiếu {self.current_proposal.get('code')}.")
+                self.edit_mode = False
+                if action == "APPROVE":
+                    async with self._client() as client:
+                        self.current_orders = await self._load_orders_of(client, pid)
+                    n = len(self.current_orders)
+                    yield rx.toast.success(f"Đã phê duyệt phiếu {self.current_proposal.get('code')}. Đã tạo {n} đơn mua hàng.")
+                else:
+                    yield rx.toast.success(f"Đã {verb} phiếu {self.current_proposal.get('code')}.")
+            else:
+                yield rx.toast.error(f"Thao tác thất bại: {res.text[:200]}")
+        except Exception as e:
+            yield rx.toast.error(f"Lỗi gửi yêu cầu: {e}")
+        finally:
+            self.acting = False
+        if self.session_expired:
+            yield self._force_logout()
+
+    # ---------- Tuần 8: workflow duyệt đầy đủ ----------
+
+    async def _load_orders_of(self, client: httpx.AsyncClient, pid: typing.Any) -> list[Row]:
+        """Đơn mua hàng Backend đã sinh ra khi duyệt phiếu (mỗi NCC một đơn)."""
+        try:
+            res = await client.get(f"/proposals/{pid}/orders")
+        except Exception:
+            return []
+        if res.status_code != 200:
+            return []
+        rows = []
+        for o in res.json() or []:
+            key = od.status_key(o, set())
+            label, tone = od.ORDER_STATUS[key]
+            rows.append({
+                "code": od.order_code(o.get("ma_don_mua")),
+                "supplier": o.get("ten_nha_cung_cap") or f"NCC #{o.get('ma_nha_cung_cap')}",
+                "total_fmt": fmt_money(o.get("tong_tien")),
+                "due": fmt_date(o.get("ngay_giao_du_kien")),
+                "status_label": label,
+                "tone": tone,
+            })
+        return rows
+
+    def start_edit(self):
+        if not (self.can_approve and self.current_is_pending):
+            return
+        self.edit_qty = {str(l["detail_id"]): _fmt_input_num(l["qty_raw"]) for l in self.current_lines}
+        self.edit_mode = True
+
+    def cancel_edit(self):
+        self.edit_mode = False
+        self.edit_qty = {}
+
+    def set_edit_qty(self, detail_id: str, val: str):
+        self.edit_qty = {**self.edit_qty, str(detail_id): val}
+
+    @staticmethod
+    def _parse_qty(raw: typing.Any) -> float | None:
+        try:
+            x = float(str(raw).strip().replace(",", "."))
+        except ValueError:
+            return None
+        return x if math.isfinite(x) else None
+
+    @rx.var
+    def edit_lines(self) -> list[Row]:
+        rows = []
+        for l in self.current_lines:
+            key = str(l["detail_id"])
+            raw = self.edit_qty.get(key, _fmt_input_num(l["qty_raw"]))
+            q = self._parse_qty(raw)
+            valid = q is not None and q >= 0
+            new_q = q if valid else l["qty_raw"]
+            rows.append({
+                **l,
+                "key": key,
+                "input": raw,
+                "valid": valid,
+                "changed": valid and abs(new_q - l["qty_raw"]) > 1e-9,
+                "new_total_fmt": fmt_money(new_q * l["price_raw"]),
+            })
+        return rows
+
+    @rx.var
+    def edit_total_fmt(self) -> str:
+        total = 0.0
+        for r in self.edit_lines:
+            q = self._parse_qty(r["input"])
+            total += (q if q is not None and q >= 0 else r["qty_raw"]) * r["price_raw"]
+        return fmt_money(total)
+
+    @rx.var
+    def edit_change_text(self) -> str:
+        parts = []
+        for r in self.edit_lines:
+            if r["changed"]:
+                q = self._parse_qty(r["input"]) or 0.0
+                parts.append(f"{short_name(r['ten'])}: {fmt_qty(r['qty_raw'], r['unit'])} → {fmt_qty(q, r['unit'])} {r['unit']}")
+        return "; ".join(parts)
+
+    @rx.var
+    def edit_has_invalid(self) -> bool:
+        return any(not r["valid"] for r in self.edit_lines)
+
+    def open_confirm(self, action: str):
+        if not self.can_approve:
+            return rx.toast.error("Chỉ Quản lý cửa hàng mới được phê duyệt, điều chỉnh hoặc từ chối đề xuất.")
+        comment = self.proposal_comment.strip()
+        if action == "REJECT" and not comment:
+            return [rx.toast.warning("Vui lòng nhập lý do từ chối vào ô Ý kiến của quản lý."), rx.set_focus("manager-comment")]
+        if action == "MODIFY":
+            if self.edit_has_invalid:
+                return rx.toast.warning("Có số lượng không hợp lệ. Vui lòng nhập số lớn hơn hoặc bằng 0.")
+            if not self.edit_change_text and not comment:
+                return [rx.toast.warning("Hãy sửa ít nhất một số lượng hoặc ghi lý do điều chỉnh."), rx.set_focus("manager-comment")]
+        self.confirm_action = action
+
+    def close_confirm(self):
+        self.confirm_action = ""
+
+    @rx.var
+    def confirm_title(self) -> str:
+        code = self.current_proposal.get("code", "")
+        return {
+            "APPROVE": f"Phê duyệt phiếu {code}?",
+            "REJECT": f"Từ chối phiếu {code}?",
+            "MODIFY": f"Gửi điều chỉnh cho phiếu {code}?",
+        }.get(self.confirm_action, "")
+
+    @rx.var
+    def confirm_body(self) -> str:
+        p = self.current_proposal
+        if self.confirm_action == "APPROVE":
+            n = int(p.get("n_suppliers", 0) or 0)
+            return (
+                f"Hệ thống sẽ tạo {n} đơn mua hàng (mỗi nhà cung cấp một đơn) với tổng {p.get('total_fmt', '')}. "
+                "Quyết định được ghi vào lịch sử duyệt và không xóa được."
+            )
+        if self.confirm_action == "REJECT":
+            return "Phiếu sẽ chuyển sang Từ chối, không tạo đơn mua hàng. Lý do của bạn được lưu vào lịch sử duyệt."
+        if self.confirm_action == "MODIFY":
+            change = self.edit_change_text or "không đổi số lượng"
+            return f"Thay đổi: {change}. Tổng mới dự kiến {self.edit_total_fmt}. Phiếu chuyển sang Đã sửa và vẫn cần duyệt lại."
+        return ""
+
+    def confirm_proposal_action(self):
+        action = self.confirm_action
+        self.confirm_action = ""
+        if action == "MODIFY":
+            return State.submit_modify
+        if action in ("APPROVE", "REJECT"):
+            return State.handle_proposal_action(action)
+
+    async def submit_modify(self):
+        """Gửi điều chỉnh số lượng. Thử PUT /proposals/{id}/details (đề xuất cho Backend);
+        nếu Backend chưa có API đó thì ghi rõ thay đổi vào ý kiến của hành động MODIFY để không mất vết."""
+        pid = self.current_proposal.get("id")
+        if not pid:
+            return
+        changes = [
+            {"ma_chi_tiet": r["detail_id"], "so_luong_de_xuat": self._parse_qty(r["input"])}
+            for r in self.edit_lines if r["changed"]
+        ]
+        change_text = self.edit_change_text
+        comment = self.proposal_comment.strip()
+        self.acting = True
+        yield
+        saved_on_server = False
+        try:
+            async with self._client() as client:
+                if changes:
+                    res = await client.put(f"/proposals/{pid}/details", json={"details": changes})
+                    if res.status_code == 200:
+                        saved_on_server = True
+                    elif not self._is_missing_route(res):
+                        yield rx.toast.error(f"Chưa lưu được số lượng mới: {res.text[:200]}")
+                        return
+                y_kien = comment or "Điều chỉnh số lượng đề xuất."
+                if change_text:
+                    y_kien += f" | Điều chỉnh: {change_text}"
+                res = await client.post(
+                    f"/proposals/{pid}/action",
+                    json={"hanh_dong": "MODIFY", "nguoi_duyet": self.user_name or "Quản lý cửa hàng", "y_kien": y_kien},
+                )
+            if res.status_code == 200:
+                self.current_proposal = enrich_proposal(res.json())
+                self.proposal_comment = ""
+                self.edit_mode = False
+                self.edit_qty = {}
+                if changes and not saved_on_server:
+                    yield rx.toast.info("Đã ghi đề nghị điều chỉnh vào lịch sử duyệt. Backend chưa có API lưu số lượng mới (PUT /proposals/{id}/details).")
+                else:
+                    yield rx.toast.success(f"Đã gửi điều chỉnh phiếu {self.current_proposal.get('code')}. Phiếu cần được duyệt lại.")
+            elif res.status_code == 403:
+                yield rx.toast.error("Bạn không có quyền thực hiện thao tác này.")
             else:
                 yield rx.toast.error(f"Thao tác thất bại: {res.text[:200]}")
         except Exception as e:

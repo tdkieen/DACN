@@ -27,6 +27,8 @@ PAGE_ACCESS = {
     "/proposals": {"QUAN_LY", "ADMIN"},
     "/proposals/[ma_phieu]": {"QUAN_LY", "ADMIN"},
     "/history": {"QUAN_LY", "ADMIN"},
+    "/orders": {"QUAN_LY", "NHAN_VIEN_KHO", "ADMIN"},   # Tuần 8 + 10: đơn mua hàng, nhận hàng
+    "/ai-agent": {"QUAN_LY", "ADMIN"},                  # Tuần 9: AI Procurement Agent
 }
 
 # Trang đầu tiên sau khi đăng nhập
@@ -38,3 +40,9 @@ HOME_PAGE = {
 
 # Chỉ các vai trò này được Phê duyệt / Từ chối phiếu đề xuất mua hàng
 CAN_APPROVE = {"QUAN_LY"}
+
+# Ai được bấm "Nhận hàng" (nhập lô vào kho từ đơn mua)
+CAN_RECEIVE = {"QUAN_LY", "NHAN_VIEN_KHO"}
+
+# Ai được chạy AI Agent (Agent có thể tạo phiếu CHỜ DUYỆT). Quản trị chỉ xem kiến trúc và nhật ký.
+CAN_RUN_AGENT = {"QUAN_LY"}
