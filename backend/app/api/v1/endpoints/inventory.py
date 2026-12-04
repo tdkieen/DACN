@@ -2,7 +2,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from typing import List, Optional
 
+from app.api.deps import require_roles
 from app.core.database import get_db
+from app.models.user import User
 from app.schemas.inventory import (
     BatchCreate, BatchOut, InventoryTransactionCreate, InventoryTransactionOut
 )
@@ -25,7 +27,8 @@ def read_batches(
 @router.post("/batches", response_model=BatchOut, status_code=201, summary="Nhập lô hàng nguyên liệu mới vào kho")
 def create_new_batch(
     data: BatchCreate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("QUAN_LY", "NHAN_VIEN_KHO", "ADMIN")),
 ):
     try:
         return create_batch(db, data)
@@ -46,7 +49,8 @@ def read_transactions(
 @router.post("/transactions", response_model=InventoryTransactionOut, status_code=201, summary="Ghi nhận giao dịch kho mới (tự động trừ lô FEFO khi XUAT_BAN/HAO_HUT)")
 def create_transaction(
     data: InventoryTransactionCreate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("QUAN_LY", "NHAN_VIEN_KHO", "ADMIN")),
 ):
     try:
         return record_transaction(db, data)

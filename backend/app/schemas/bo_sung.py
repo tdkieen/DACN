@@ -113,6 +113,11 @@ class NhatKyAiAgentOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class NhatKyAiAgentChiTietOut(NhatKyAiAgentOut):
+    """Chi tiết một phiên chạy AI Agent kèm danh sách các bước gọi Tool đã giải mã."""
+    danh_sach_tool_da_goi: List[BuocGoiToolAgentOut] = []
+
+
 class ThanhPhanMoHinhAiOut(BaseModel):
     tang_kien_truc: str
     ten_mo_hinh: str

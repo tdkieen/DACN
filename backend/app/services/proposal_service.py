@@ -6,13 +6,62 @@ from datetime import datetime, timedelta
 
 from app.models.proposal import PurchaseProposal, ProposalDetail, ApprovalHistory, PurchaseOrder
 from app.models.ingredient import Ingredient
+from app.models.inventory import Batch, InventoryTransaction
 from app.models.supplier import Supplier, SupplierQuotation
 from app.schemas.proposal import (
     PurchaseProposalCreate, PurchaseProposalOut, ProposalDetailOut,
-    ApprovalHistoryOut, ProposalActionRequest, PurchaseOrderOut
+    ProposalDetailsUpdateRequest, ApprovalHistoryOut, ProposalActionRequest,
+    PurchaseOrderOut, PurchaseOrderDetailOut, PurchaseOrderStatusUpdate,
+    PurchaseOrderReceiveRequest,
 )
 from app.services.inventory_service import compute_ingredient_metrics
 from app.services.supplier_service import evaluate_suppliers_mcdm
+
+FINALIZED_PROPOSAL_STATUSES = {"DA_DUYET", "TU_CHOI"}
+VALID_ORDER_STATUSES = {"DA_GUI_NCC", "DANG_GIAO", "HOAN_THANH", "HUY"}
+TERMINAL_ORDER_STATUSES = {"HOAN_THANH", "HUY"}
+
+
+def _serialize_detail(d: ProposalDetail) -> ProposalDetailOut:
+    return ProposalDetailOut(
+        ma_chi_tiet=d.ma_chi_tiet,
+        ma_phieu_de_xuat=d.ma_phieu_de_xuat,
+        ma_nguyen_lieu=d.ma_nguyen_lieu,
+        ma_nha_cung_cap=d.ma_nha_cung_cap,
+        so_luong_de_xuat=d.so_luong_de_xuat,
+        don_gia_du_kien=d.don_gia_du_kien,
+        so_luong_du_doan_7ngay=d.so_luong_du_doan_7ngay,
+        ly_do_de_xuat=d.ly_do_de_xuat,
+        ten_nguyen_lieu=d.ingredient.ten_nguyen_lieu if d.ingredient else None,
+        don_vi_tinh=d.ingredient.don_vi_tinh if d.ingredient else None,
+        ten_nha_cung_cap=d.supplier.ten_nha_cung_cap if d.supplier else None,
+        thanh_tien=round(d.so_luong_de_xuat * d.don_gia_du_kien, 2),
+    )
+
+
+def _serialize_proposal(p: PurchaseProposal) -> PurchaseProposalOut:
+    detail_outs = [_serialize_detail(d) for d in p.details]
+    history_outs = [
+        ApprovalHistoryOut(
+            ma_lich_su=h.ma_lich_su,
+            ma_phieu_de_xuat=h.ma_phieu_de_xuat,
+            nguoi_duyet=h.nguoi_duyet,
+            hanh_dong=h.hanh_dong,
+            y_kien=h.y_kien,
+            thoi_gian_duyet=h.thoi_gian_duyet,
+        )
+        for h in p.approval_history
+    ]
+    return PurchaseProposalOut(
+        ma_phieu_de_xuat=p.ma_phieu_de_xuat,
+        ngay_tao=p.ngay_tao,
+        tong_tien_du_kien=p.tong_tien_du_kien,
+        trang_thai=p.trang_thai,
+        ly_do_tong_quan=p.ly_do_tong_quan,
+        nguoi_tao=p.nguoi_tao,
+        details=detail_outs,
+        approval_history=history_outs,
+    )
 
 
 def cleanup_empty_proposals(db: Session) -> None:
@@ -37,95 +86,117 @@ def get_proposals(
         query = query.filter(PurchaseProposal.trang_thai == status_filter)
 
     proposals = query.order_by(PurchaseProposal.ma_phieu_de_xuat.desc()).all()
-    results = []
-
-    for p in proposals:
-        detail_outs = []
-        for d in p.details:
-            detail_outs.append(ProposalDetailOut(
-                ma_chi_tiet=d.ma_chi_tiet,
-                ma_phieu_de_xuat=d.ma_phieu_de_xuat,
-                ma_nguyen_lieu=d.ma_nguyen_lieu,
-                ma_nha_cung_cap=d.ma_nha_cung_cap,
-                so_luong_de_xuat=d.so_luong_de_xuat,
-                don_gia_du_kien=d.don_gia_du_kien,
-                so_luong_du_doan_7ngay=d.so_luong_du_doan_7ngay,
-                ly_do_de_xuat=d.ly_do_de_xuat,
-                ten_nguyen_lieu=d.ingredient.ten_nguyen_lieu if d.ingredient else None,
-                don_vi_tinh=d.ingredient.don_vi_tinh if d.ingredient else None,
-                ten_nha_cung_cap=d.supplier.ten_nha_cung_cap if d.supplier else None,
-                thanh_tien=round(d.so_luong_de_xuat * d.don_gia_du_kien, 2)
-            ))
-
-        history_outs = []
-        for h in p.approval_history:
-            history_outs.append(ApprovalHistoryOut(
-                ma_lich_su=h.ma_lich_su,
-                ma_phieu_de_xuat=h.ma_phieu_de_xuat,
-                nguoi_duyet=h.nguoi_duyet,
-                hanh_dong=h.hanh_dong,
-                y_kien=h.y_kien,
-                thoi_gian_duyet=h.thoi_gian_duyet
-            ))
-
-        p_out = PurchaseProposalOut(
-            ma_phieu_de_xuat=p.ma_phieu_de_xuat,
-            ngay_tao=p.ngay_tao,
-            tong_tien_du_kien=p.tong_tien_du_kien,
-            trang_thai=p.trang_thai,
-            ly_do_tong_quan=p.ly_do_tong_quan,
-            nguoi_tao=p.nguoi_tao,
-            details=detail_outs,
-            approval_history=history_outs
-        )
-        results.append(p_out)
-
-    return results
+    return [_serialize_proposal(p) for p in proposals]
 
 
 def get_proposal_by_id(db: Session, proposal_id: int) -> Optional[PurchaseProposalOut]:
     p = db.query(PurchaseProposal).filter(PurchaseProposal.ma_phieu_de_xuat == proposal_id).first()
     if not p:
         return None
+    return _serialize_proposal(p)
 
-    detail_outs = []
-    for d in p.details:
-        detail_outs.append(ProposalDetailOut(
-            ma_chi_tiet=d.ma_chi_tiet,
-            ma_phieu_de_xuat=d.ma_phieu_de_xuat,
-            ma_nguyen_lieu=d.ma_nguyen_lieu,
-            ma_nha_cung_cap=d.ma_nha_cung_cap,
-            so_luong_de_xuat=d.so_luong_de_xuat,
-            don_gia_du_kien=d.don_gia_du_kien,
-            so_luong_du_doan_7ngay=d.so_luong_du_doan_7ngay,
-            ly_do_de_xuat=d.ly_do_de_xuat,
-            ten_nguyen_lieu=d.ingredient.ten_nguyen_lieu if d.ingredient else None,
-            don_vi_tinh=d.ingredient.don_vi_tinh if d.ingredient else None,
-            ten_nha_cung_cap=d.supplier.ten_nha_cung_cap if d.supplier else None,
-            thanh_tien=round(d.so_luong_de_xuat * d.don_gia_du_kien, 2)
-        ))
 
-    history_outs = []
-    for h in p.approval_history:
-        history_outs.append(ApprovalHistoryOut(
-            ma_lich_su=h.ma_lich_su,
-            ma_phieu_de_xuat=h.ma_phieu_de_xuat,
-            nguoi_duyet=h.nguoi_duyet,
-            hanh_dong=h.hanh_dong,
-            y_kien=h.y_kien,
-            thoi_gian_duyet=h.thoi_gian_duyet
-        ))
+def create_manual_proposal(
+    db: Session,
+    data: PurchaseProposalCreate,
+    creator_name: Optional[str] = None,
+) -> PurchaseProposalOut:
+    """Tạo phiếu đề xuất mua hàng thủ công (luôn ở trạng thái CHO_DUYET, tổng tiền do code tính)."""
+    if not data.details:
+        raise ValueError("Phiếu đề xuất phải có ít nhất một mặt hàng")
 
-    return PurchaseProposalOut(
-        ma_phieu_de_xuat=p.ma_phieu_de_xuat,
-        ngay_tao=p.ngay_tao,
-        tong_tien_du_kien=p.tong_tien_du_kien,
-        trang_thai=p.trang_thai,
-        ly_do_tong_quan=p.ly_do_tong_quan,
-        nguoi_tao=p.nguoi_tao,
-        details=detail_outs,
-        approval_history=history_outs
+    proposal = PurchaseProposal(
+        ngay_tao=datetime.now(),
+        tong_tien_du_kien=0.0,
+        trang_thai="CHO_DUYET",
+        ly_do_tong_quan=data.ly_do_tong_quan or "Phiếu đề xuất mua hàng tạo thủ công chờ quản lý phê duyệt.",
+        nguoi_tao=(data.nguoi_tao or creator_name or "Quản lý cửa hàng")[:50],
     )
+    db.add(proposal)
+    db.flush()
+
+    total_amount = 0.0
+    for item in data.details:
+        if not math.isfinite(item.so_luong_de_xuat) or item.so_luong_de_xuat <= 0:
+            raise ValueError("Số lượng đề xuất phải lớn hơn 0")
+        if not math.isfinite(item.don_gia_du_kien) or item.don_gia_du_kien < 0:
+            raise ValueError("Đơn giá dự kiến không hợp lệ")
+
+        ing = db.query(Ingredient).filter(Ingredient.ma_nguyen_lieu == item.ma_nguyen_lieu).first()
+        if not ing:
+            raise ValueError(f"Không tìm thấy nguyên liệu #{item.ma_nguyen_lieu}")
+        sup = db.query(Supplier).filter(Supplier.ma_nha_cung_cap == item.ma_nha_cung_cap).first()
+        if not sup:
+            raise ValueError(f"Không tìm thấy nhà cung cấp #{item.ma_nha_cung_cap}")
+
+        qty = round(float(item.so_luong_de_xuat), 2)
+        price = round(float(item.don_gia_du_kien), 2)
+        total_amount += round(qty * price, 2)
+
+        db.add(ProposalDetail(
+            ma_phieu_de_xuat=proposal.ma_phieu_de_xuat,
+            ma_nguyen_lieu=item.ma_nguyen_lieu,
+            ma_nha_cung_cap=item.ma_nha_cung_cap,
+            so_luong_de_xuat=qty,
+            don_gia_du_kien=price,
+            so_luong_du_doan_7ngay=float(item.so_luong_du_doan_7ngay or 0.0),
+            ly_do_de_xuat=item.ly_do_de_xuat,
+        ))
+
+    if total_amount <= 0:
+        raise ValueError("Tổng tiền dự kiến của phiếu đề xuất phải lớn hơn 0")
+
+    proposal.tong_tien_du_kien = round(total_amount, 2)
+    db.commit()
+    return get_proposal_by_id(db, proposal.ma_phieu_de_xuat)
+
+
+def update_proposal_details(
+    db: Session,
+    proposal_id: int,
+    update_data: ProposalDetailsUpdateRequest,
+) -> PurchaseProposalOut:
+    """
+    Tuần 8: Cập nhật số lượng đề xuất cho từng dòng của phiếu đề xuất và tính lại `tong_tien_du_kien`.
+    Chỉ cho phép chỉnh sửa khi phiếu đang ở trạng thái CHO_DUYET hoặc DA_SUA.
+    """
+    p = db.query(PurchaseProposal).filter(PurchaseProposal.ma_phieu_de_xuat == proposal_id).first()
+    if not p:
+        raise LookupError("Không tìm thấy phiếu đề xuất")
+
+    if p.trang_thai in FINALIZED_PROPOSAL_STATUSES:
+        raise ValueError(
+            f"Phiếu đề xuất #{proposal_id} đã ở trạng thái {p.trang_thai}, không thể chỉnh sửa số lượng"
+        )
+
+    detail_map = {d.ma_chi_tiet: d for d in p.details}
+    pending_updates = {}
+
+    for item in update_data.details:
+        if item.ma_chi_tiet not in detail_map:
+            raise ValueError(
+                f"Chi tiết #{item.ma_chi_tiet} không thuộc phiếu đề xuất #{proposal_id}"
+            )
+        qty = float(item.so_luong_de_xuat)
+        if not math.isfinite(qty) or qty < 0:
+            raise ValueError("Số lượng đề xuất phải là số hợp lệ lớn hơn hoặc bằng 0")
+        pending_updates[item.ma_chi_tiet] = round(qty, 2)
+
+    # Kiểm tra trước tổng tiền sau chỉnh sửa để tránh phiếu có tổng tiền = 0
+    projected_total = 0.0
+    for d in p.details:
+        new_qty = pending_updates.get(d.ma_chi_tiet, d.so_luong_de_xuat)
+        projected_total += round(new_qty * d.don_gia_du_kien, 2)
+
+    if projected_total <= 0:
+        raise ValueError("Tổng tiền dự kiến sau điều chỉnh phải lớn hơn 0 (ít nhất một mặt hàng có số lượng > 0)")
+
+    for detail_id, new_qty in pending_updates.items():
+        detail_map[detail_id].so_luong_de_xuat = new_qty
+
+    p.tong_tien_du_kien = round(projected_total, 2)
+    db.commit()
+    return get_proposal_by_id(db, proposal_id)
 
 
 def handle_proposal_action(
@@ -135,18 +206,35 @@ def handle_proposal_action(
 ) -> PurchaseProposalOut:
     p = db.query(PurchaseProposal).filter(PurchaseProposal.ma_phieu_de_xuat == proposal_id).first()
     if not p:
-        raise ValueError("Phiếu đề xuất không tồn tại")
+        raise LookupError("Phiếu đề xuất không tồn tại")
 
-    if action_data.hanh_dong == "APPROVE":
-        p.trang_thai = "DA_DUYET"
-        # Tự động sinh Đơn mua hàng (DON_MUA_HANG / PurchaseOrder) theo quy tắc nghiệp vụ Mục 5.1 & 6.5
+    # Ràng buộc Tuần 8: Không cho duyệt / sửa / từ chối lại phiếu đã chốt (DA_DUYET hoặc TU_CHOI)
+    if p.trang_thai in FINALIZED_PROPOSAL_STATUSES:
+        raise ValueError(
+            f"Phiếu đề xuất #{proposal_id} đã được chốt ở trạng thái {p.trang_thai}, không thể thay đổi quyết định"
+        )
+
+    action = (action_data.hanh_dong or "").strip().upper()
+    reason = (action_data.y_kien or "").strip()
+
+    if action == "APPROVE":
+        # Tính lại tổng tiền dựa trên số lượng hiện tại (đã phản ánh các chỉnh sửa từ PUT /details)
         supplier_items = defaultdict(list)
+        recalculated_total = 0.0
         for d in p.details:
-            supplier_items[d.ma_nha_cung_cap].append(d)
+            if d.so_luong_de_xuat > 0:
+                supplier_items[d.ma_nha_cung_cap].append(d)
+                recalculated_total += round(d.so_luong_de_xuat * d.don_gia_du_kien, 2)
 
+        if not supplier_items or recalculated_total <= 0:
+            raise ValueError("Không thể phê duyệt phiếu không có mặt hàng nào có số lượng > 0")
+
+        p.tong_tien_du_kien = round(recalculated_total, 2)
+        p.trang_thai = "DA_DUYET"
+
+        # Tự động sinh Đơn mua hàng (DON_MUA_HANG / PurchaseOrder) theo từng NCC
         for sup_id, items in supplier_items.items():
             sup_total = round(sum(d.so_luong_de_xuat * d.don_gia_du_kien for d in items), 2)
-            # Kiểm tra nếu chưa có đơn mua cho đề xuất + nhà cung cấp này
             existing_po = db.query(PurchaseOrder).filter(
                 PurchaseOrder.ma_phieu_de_xuat == proposal_id,
                 PurchaseOrder.ma_nha_cung_cap == sup_id,
@@ -167,18 +255,25 @@ def handle_proposal_action(
                     ngay_giao_du_kien=est_delivery,
                 )
                 db.add(po)
-    elif action_data.hanh_dong == "REJECT":
+        if not reason:
+            reason = "Đồng ý phê duyệt theo số lượng đề xuất."
+    elif action == "REJECT":
+        # Ràng buộc số 3: Từ chối bắt buộc có lý do rõ ràng để lưu lịch sử bất biến
+        if not reason:
+            raise ValueError("Từ chối phiếu đề xuất bắt buộc phải ghi rõ lý do (y_kien)")
         p.trang_thai = "TU_CHOI"
-    elif action_data.hanh_dong == "MODIFY":
+    elif action == "MODIFY":
         p.trang_thai = "DA_SUA"
+        if not reason:
+            reason = "Yêu cầu điều chỉnh số lượng đề xuất."
     else:
         raise ValueError("Hành động không hợp lệ: phải là APPROVE, REJECT hoặc MODIFY")
 
     history = ApprovalHistory(
         ma_phieu_de_xuat=proposal_id,
         nguoi_duyet=action_data.nguoi_duyet,
-        hanh_dong=action_data.hanh_dong,
-        y_kien=action_data.y_kien,
+        hanh_dong=action,
+        y_kien=reason,
         thoi_gian_duyet=datetime.now()
     )
     db.add(history)
@@ -187,32 +282,241 @@ def handle_proposal_action(
     return get_proposal_by_id(db, proposal_id)
 
 
+def get_approval_history(
+    db: Session,
+    proposal_id: Optional[int] = None,
+    hanh_dong: Optional[str] = None,
+    limit: int = 100,
+) -> List[ApprovalHistoryOut]:
+    """Lấy lịch sử phê duyệt bất biến (Audit Log - chỉ đọc, không sửa/xóa)."""
+    query = db.query(ApprovalHistory)
+    if proposal_id is not None:
+        query = query.filter(ApprovalHistory.ma_phieu_de_xuat == proposal_id)
+    if hanh_dong:
+        query = query.filter(ApprovalHistory.hanh_dong == hanh_dong.strip().upper())
+
+    logs = query.order_by(ApprovalHistory.thoi_gian_duyet.desc(), ApprovalHistory.ma_lich_su.desc()).limit(limit).all()
+    return [
+        ApprovalHistoryOut(
+            ma_lich_su=h.ma_lich_su,
+            ma_phieu_de_xuat=h.ma_phieu_de_xuat,
+            nguoi_duyet=h.nguoi_duyet,
+            hanh_dong=h.hanh_dong,
+            y_kien=h.y_kien,
+            thoi_gian_duyet=h.thoi_gian_duyet,
+        )
+        for h in logs
+    ]
+
+
+def _serialize_purchase_order(o: PurchaseOrder) -> PurchaseOrderOut:
+    return PurchaseOrderOut(
+        ma_don_mua=o.ma_don_mua,
+        ma_phieu_de_xuat=o.ma_phieu_de_xuat,
+        ma_nha_cung_cap=o.ma_nha_cung_cap,
+        ten_nha_cung_cap=o.supplier.ten_nha_cung_cap if o.supplier else None,
+        ngay_tao=o.ngay_tao,
+        tong_tien=o.tong_tien,
+        trang_thai=o.trang_thai,
+        ngay_giao_du_kien=o.ngay_giao_du_kien,
+    )
+
+
 def get_purchase_orders(
     db: Session,
     proposal_id: Optional[int] = None,
-    supplier_id: Optional[int] = None
+    supplier_id: Optional[int] = None,
+    trang_thai: Optional[str] = None,
 ) -> List[PurchaseOrderOut]:
     """Lấy danh sách Đơn mua hàng (DON_MUA_HANG) đã sinh từ các phiếu đề xuất được duyệt."""
     query = db.query(PurchaseOrder)
-    if proposal_id:
+    if proposal_id is not None:
         query = query.filter(PurchaseOrder.ma_phieu_de_xuat == proposal_id)
-    if supplier_id:
+    if supplier_id is not None:
         query = query.filter(PurchaseOrder.ma_nha_cung_cap == supplier_id)
 
     orders = query.order_by(PurchaseOrder.ma_don_mua.desc()).all()
+    now_date = datetime.now().date()
+    status_filter = trang_thai.strip().upper() if trang_thai else None
+
     results = []
     for o in orders:
-        results.append(PurchaseOrderOut(
-            ma_don_mua=o.ma_don_mua,
-            ma_phieu_de_xuat=o.ma_phieu_de_xuat,
-            ma_nha_cung_cap=o.ma_nha_cung_cap,
-            ten_nha_cung_cap=o.supplier.ten_nha_cung_cap if o.supplier else None,
-            ngay_tao=o.ngay_tao,
-            tong_tien=o.tong_tien,
-            trang_thai=o.trang_thai,
-            ngay_giao_du_kien=o.ngay_giao_du_kien,
-        ))
+        if status_filter:
+            if status_filter == "QUA_HAN":
+                is_overdue = (
+                    o.trang_thai in ("DA_GUI_NCC", "DANG_GIAO")
+                    and o.ngay_giao_du_kien is not None
+                    and o.ngay_giao_du_kien.date() < now_date
+                )
+                if not is_overdue:
+                    continue
+            elif o.trang_thai != status_filter:
+                continue
+        results.append(_serialize_purchase_order(o))
     return results
+
+
+def get_purchase_order_detail(db: Session, order_id: int) -> Optional[PurchaseOrderDetailOut]:
+    """Chi tiết 1 đơn mua hàng kèm dòng nguyên liệu của NCC đó và số lô đã nhập kho."""
+    o = db.query(PurchaseOrder).filter(PurchaseOrder.ma_don_mua == order_id).first()
+    if not o:
+        return None
+
+    lines: List[ProposalDetailOut] = []
+    if o.ma_phieu_de_xuat is not None:
+        details = db.query(ProposalDetail).filter(
+            ProposalDetail.ma_phieu_de_xuat == o.ma_phieu_de_xuat,
+            ProposalDetail.ma_nha_cung_cap == o.ma_nha_cung_cap,
+            ProposalDetail.so_luong_de_xuat > 0,
+        ).all()
+        lines = [_serialize_detail(d) for d in details]
+
+    batch_prefix = f"DMH-{o.ma_don_mua:04d}-"
+    received_batches = db.query(Batch).filter(
+        Batch.ma_lo_nha_cung_cap.like(f"{batch_prefix}%")
+    ).count()
+
+    return PurchaseOrderDetailOut(
+        ma_don_mua=o.ma_don_mua,
+        ma_phieu_de_xuat=o.ma_phieu_de_xuat,
+        ma_nha_cung_cap=o.ma_nha_cung_cap,
+        ten_nha_cung_cap=o.supplier.ten_nha_cung_cap if o.supplier else None,
+        ngay_tao=o.ngay_tao,
+        tong_tien=o.tong_tien,
+        trang_thai=o.trang_thai,
+        ngay_giao_du_kien=o.ngay_giao_du_kien,
+        chi_tiet_don_hang=lines,
+        so_lo_da_nhap=received_batches,
+        da_nhap_kho=(o.trang_thai == "HOAN_THANH" or received_batches > 0),
+    )
+
+
+def update_purchase_order_status(
+    db: Session,
+    order_id: int,
+    status_data: PurchaseOrderStatusUpdate,
+) -> PurchaseOrderOut:
+    """Tuần 10: Cập nhật trạng thái Đơn mua hàng (PATCH /api/v1/proposals/orders/{id})."""
+    o = db.query(PurchaseOrder).filter(PurchaseOrder.ma_don_mua == order_id).first()
+    if not o:
+        raise LookupError("Không tìm thấy đơn mua hàng")
+
+    new_status = (status_data.trang_thai or "").strip().upper()
+    if new_status not in VALID_ORDER_STATUSES:
+        raise ValueError(
+            f"Trạng thái đơn mua hàng không hợp lệ. Phải thuộc: {', '.join(sorted(VALID_ORDER_STATUSES))}"
+        )
+
+    if o.trang_thai in TERMINAL_ORDER_STATUSES and new_status != o.trang_thai:
+        raise ValueError(
+            f"Đơn mua hàng #{order_id} đã ở trạng thái kết thúc ({o.trang_thai}), không thể chuyển sang {new_status}"
+        )
+
+    o.trang_thai = new_status
+    db.commit()
+    db.refresh(o)
+    return _serialize_purchase_order(o)
+
+
+def receive_purchase_order(
+    db: Session,
+    order_id: int,
+    receive_data: Optional[PurchaseOrderReceiveRequest] = None,
+) -> PurchaseOrderDetailOut:
+    """
+    Tuần 10: Nhận hàng & Nhập kho nguyên tử cho một Đơn mua hàng (End-to-End).
+    - Tạo lô hàng (LO_HANG) với mã lô `DMH-xxxx-NLy`
+    - Cộng tồn kho hiện tại của từng nguyên liệu
+    - Ghi giao dịch kho `NHAP`
+    - Chuyển trạng thái đơn sang `HOAN_THANH`
+    Tất cả thực hiện trong 1 transaction duy nhất.
+    """
+    o = db.query(PurchaseOrder).filter(PurchaseOrder.ma_don_mua == order_id).first()
+    if not o:
+        raise LookupError("Không tìm thấy đơn mua hàng")
+
+    if o.trang_thai == "HOAN_THANH":
+        raise ValueError(f"Đơn mua hàng #{order_id} đã được nhập kho hoàn tất trước đó")
+    if o.trang_thai == "HUY":
+        raise ValueError(f"Đơn mua hàng #{order_id} đã bị hủy, không thể nhận hàng")
+
+    # Lấy danh sách dòng hàng gốc từ phiếu đề xuất (cùng NCC)
+    ordered_lines: List[ProposalDetail] = []
+    if o.ma_phieu_de_xuat is not None:
+        ordered_lines = db.query(ProposalDetail).filter(
+            ProposalDetail.ma_phieu_de_xuat == o.ma_phieu_de_xuat,
+            ProposalDetail.ma_nha_cung_cap == o.ma_nha_cung_cap,
+            ProposalDetail.so_luong_de_xuat > 0,
+        ).all()
+    ordered_by_ing = {d.ma_nguyen_lieu: d for d in ordered_lines}
+
+    items_to_receive = []
+    if receive_data and receive_data.items:
+        for req_item in receive_data.items:
+            if not math.isfinite(req_item.so_luong_thuc_nhan) or req_item.so_luong_thuc_nhan < 0:
+                raise ValueError("Số lượng thực nhận không được âm")
+            if req_item.so_luong_thuc_nhan == 0:
+                continue
+            ref_line = ordered_by_ing.get(req_item.ma_nguyen_lieu)
+            unit_price = (
+                float(req_item.don_gia_nhap)
+                if req_item.don_gia_nhap is not None
+                else (float(ref_line.don_gia_du_kien) if ref_line else 0.0)
+            )
+            items_to_receive.append({
+                "ma_nguyen_lieu": req_item.ma_nguyen_lieu,
+                "so_luong": round(float(req_item.so_luong_thuc_nhan), 3),
+                "han_su_dung": req_item.han_su_dung,
+                "don_gia_nhap": round(unit_price, 2),
+            })
+    else:
+        for d in ordered_lines:
+            items_to_receive.append({
+                "ma_nguyen_lieu": d.ma_nguyen_lieu,
+                "so_luong": round(float(d.so_luong_de_xuat), 3),
+                "han_su_dung": None,
+                "don_gia_nhap": round(float(d.don_gia_du_kien), 2),
+            })
+
+    if not items_to_receive:
+        raise ValueError("Không có mặt hàng hợp lệ nào để nhận hàng nhập kho")
+
+    note_suffix = f" - {receive_data.ghi_chu.strip()}" if (receive_data and receive_data.ghi_chu) else ""
+    actual_total = 0.0
+
+    for item in items_to_receive:
+        ing = db.query(Ingredient).filter(Ingredient.ma_nguyen_lieu == item["ma_nguyen_lieu"]).first()
+        if not ing:
+            raise ValueError(f"Không tìm thấy nguyên liệu #{item['ma_nguyen_lieu']}")
+
+        batch_code = f"DMH-{o.ma_don_mua:04d}-NL{ing.ma_nguyen_lieu}"
+        batch = Batch(
+            ma_nguyen_lieu=ing.ma_nguyen_lieu,
+            ma_lo_nha_cung_cap=batch_code,
+            so_luong_nhap=item["so_luong"],
+            so_luong_con_lai=item["so_luong"],
+            han_su_dung=item["han_su_dung"],
+            don_gia_nhap=item["don_gia_nhap"],
+        )
+        db.add(batch)
+
+        ing.ton_kho_hien_tai = round(float(ing.ton_kho_hien_tai or 0.0) + item["so_luong"], 3)
+        tx = InventoryTransaction(
+            ma_nguyen_lieu=ing.ma_nguyen_lieu,
+            loai_giao_dich="NHAP",
+            so_luong=item["so_luong"],
+            ma_tham_chieu=batch_code,
+            ghi_chu=f"Nhận hàng đơn DMH-{o.ma_don_mua:04d}{note_suffix}"[:255],
+        )
+        db.add(tx)
+        actual_total += round(item["so_luong"] * item["don_gia_nhap"], 2)
+
+    o.trang_thai = "HOAN_THANH"
+    if actual_total > 0:
+        o.tong_tien = round(actual_total, 2)
+
+    db.commit()
+    return get_purchase_order_detail(db, order_id)
 
 
 def generate_ai_proposal(db: Session) -> PurchaseProposalOut:

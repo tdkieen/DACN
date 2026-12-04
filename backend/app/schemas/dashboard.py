@@ -8,6 +8,10 @@ class DashboardStatsOut(BaseModel):
     phieu_cho_duyet: int     # phieu_de_xuat_mua trang_thai == 'CHO_DUYET'
     tong_gia_tri_ton_kho: float
     ty_le_an_toan: float      # % số nguyên liệu ở mức an toàn
+    # Tuần 10: chỉ số quy trình mua hàng End-to-End
+    don_cho_giao: int = 0
+    don_qua_han: int = 0
+    don_hoan_thanh: int = 0
 
 class AlertItemOut(BaseModel):
     ma_nguyen_lieu: int

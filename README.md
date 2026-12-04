@@ -174,10 +174,20 @@ Hệ thống cung cấp đầy đủ RESTful API theo chuẩn OpenAPI 3.0:
 | | `POST` | `/api/v1/inventory/transactions` | Ghi nhận giao dịch xuất / nhập / hao hụt / kiểm kê kho |
 | **Nhà cung cấp**| `GET` | `/api/v1/suppliers` | Danh sách nhà cung cấp kèm báo giá chi tiết |
 | | `GET` | `/api/v1/suppliers/compare/{id}` | **Thuật toán MCDM** xếp hạng nhà cung cấp tối ưu cho nguyên liệu |
-| **AI Đề xuất** | `GET` | `/api/v1/proposals` | Danh sách phiếu đề xuất mua hàng do AI Agent tự động lập |
-| | `POST` | `/api/v1/proposals/{id}/action` | **Human-in-the-loop:** Quản lý Phê duyệt / Từ chối / Ghi ý kiến |
-| **Xác thực** | `POST` | `/api/v1/auth/login` | Đăng nhập hệ thống, cấp mã JWT Access Token |
+| **AI Đề xuất & Duyệt (Tuần 8)** | `GET` | `/api/v1/proposals` | Danh sách phiếu đề xuất mua hàng do AI Agent tự động lập |
+| | `POST` | `/api/v1/proposals` | Tạo phiếu đề xuất thủ công (luôn ở trạng thái `CHO_DUYET`) |
+| | `PUT` | `/api/v1/proposals/{id}/details` | Điều chỉnh số lượng các dòng nguyên liệu và tự tính lại `tong_tien_du_kien` |
+| | `POST` | `/api/v1/proposals/{id}/action` | **Human-in-the-loop:** Quản lý Phê duyệt / Từ chối (bắt buộc lý do) / Điều chỉnh |
+| | `GET` | `/api/v1/proposals/history` | Lịch sử phê duyệt bất biến (Audit Log) |
+| **Đơn mua hàng E2E (Tuần 10)** | `GET` | `/api/v1/proposals/orders` | Danh sách đơn mua hàng (`DON_MUA_HANG`), hỗ trợ lọc `trang_thai` / `QUA_HAN` |
+| | `GET` | `/api/v1/proposals/orders/{id}` | Chi tiết đơn mua hàng kèm dòng nguyên liệu và số lô đã nhập kho |
+| | `PATCH` | `/api/v1/proposals/orders/{id}` | Cập nhật trạng thái đơn mua hàng (`DA_GUI_NCC`, `DANG_GIAO`, `HOAN_THANH`, `HUY`) |
+| | `POST` | `/api/v1/proposals/orders/{id}/receive` | Nhận hàng & nhập kho nguyên tử (tạo lô `DMH-xxxx-NLy`, cộng tồn kho, chốt `HOAN_THANH`) |
+| **Xác thực & Quản trị** | `POST` | `/api/v1/auth/login` | Đăng nhập hệ thống, cấp mã JWT Access Token |
 | | `GET` | `/api/v1/auth/me` | Lấy thông tin tài khoản và vai trò người dùng hiện tại |
+| | `GET` / `POST` | `/api/v1/auth/users` | Quản lý tài khoản người dùng (chỉ `ADMIN`) |
+| **Hệ thống (Tuần 11)** | `GET` | `/health` & `/api/v1/system/status` | Kiểm tra sức khỏe CSDL, bảo mật RBAC, AI Agent & tác vụ nền |
+| | `POST` | `/api/v1/system/run-maintenance` | Kích hoạt thủ công lượt quét ROP & bảo trì dữ liệu định kỳ |
 
 ---
 
@@ -198,8 +208,14 @@ Hệ thống đã chuẩn bị sẵn các tài khoản phân quyền mẫu:
 Hệ thống tích hợp sẵn kịch bản kiểm thử toàn diện kiểm tra tính đúng đắn của toàn bộ logic nghiệp vụ (ROP, MCDM, Duyệt đề xuất, Seed Data, Định mức BOM):
 
 ```bash
-# Chạy bộ kiểm thử tự động
+# Chạy bộ kiểm thử Pytest (Tuần 8 - 12: Workflow duyệt, AI Agent, Đơn mua E2E, RBAC)
+cd backend && python -m pytest -v tests
+
+# Chạy kịch bản kiểm thử tích hợp toàn bộ API & AI (Tuần 1 - 12)
 python backend/test_api.py
+
+# Chạy bộ kiểm thử Frontend (Tuần 12)
+cd frontend && python -m pytest -q tests
 ```
 
 Kết quả kỳ vọng: **100% các endpoint và business logic đều đạt chuẩn PASS.**

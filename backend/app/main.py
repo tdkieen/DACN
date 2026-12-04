@@ -1,13 +1,17 @@
-from fastapi import FastAPI
+from contextlib import asynccontextmanager
+import threading
+
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.database import engine, Base, SessionLocal
+from app.core.database import engine, Base, SessionLocal, get_db
 from app.core.dong_bo_postgres import chuyen_du_lieu_sqlite_sang_postgres, dong_bo_bang_chu_hoa_pgadmin
 from app.api.v1.api import api_router
 from app.seed.seed_data import seed_database
-
-import threading
+from app.services.scheduler_service import scheduler_service
 
 # Khởi tạo bảng cơ sở dữ liệu nếu chưa tồn tại
 Base.metadata.create_all(bind=engine)
@@ -34,30 +38,40 @@ def _dong_bo_nen_khi_khoi_dong() -> None:
 if engine.dialect.name == "postgresql":
     threading.Thread(target=_dong_bo_nen_khi_khoi_dong, daemon=True).start()
 
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    scheduler_service.start()
+    try:
+        yield
+    finally:
+        scheduler_service.stop()
+
+
 app = FastAPI(
     title=settings.PROJECT_NAME,
     description="""
     ## Hệ thống AI Procurement Agent & Quản lý tồn kho Quán cà phê
     Đồ án Chuyên ngành Khoa CNTT - Đại học HUTECH
-    
-    ### Tính năng chính (Đến Tuần 7):
-    * **Quản lý tồn kho & Điểm đặt hàng lại (ROP):** Cảnh báo ĐỎ (Nguy cơ thiếu), VÀNG (Tồn dư), XANH (An toàn).
-    * **Quản lý Nhà cung cấp & Bảng báo giá đa tiêu chuẩn:** So sánh giá, lead time, MOQ, điểm chất lượng.
-    * **Thuật toán MCDM:** Đánh giá xếp hạng Nhà cung cấp tối ưu.
-    * **Quản lý Lô hàng & Cảnh báo hạn sử dụng:** Theo dõi chi tiết HSD từng lô (FEFO).
-    * **Quy trình làm sạch dữ liệu & Bóc tách định mức BOM (Tuần 5):** Thu thập, làm sạch dữ liệu bán hàng POS 12 tháng (khử trùng lặp, xử lý khuyết thiếu, lọc ngoại lai bằng khoảng tứ phân vị IQR), bóc tách 12 món thành 15 nguyên liệu, sinh chuỗi thời gian tiêu hao (`tieu_hao_hom_truoc`, `tieu_hao_7_ngay_truoc`, `trung_binh_truot_7_ngay`).
-    * **Mô hình Dự báo Nhu cầu Chuỗi thời gian AI (Tuần 6):** Huấn luyện & đối sánh 5 mô hình (Baseline MA7, Seasonal Naive, Holt-Winters Mùa vụ, Fourier Ridge ML, Ensemble) trên tập Train/Validation/Test tách theo thời gian, đánh giá MAE/RMSE/MAPE/R² & Bootstrap 95% CI, sinh dự báo 7 ngày tới cho 15/15 nguyên liệu.
-    * **Kế hoạch Bổ sung Tồn kho & Hybrid Multi-Model AI Agent (Tuần 7):** Tối ưu Dynamic ROP & Safety Stock (95% CI), MCDM Supplier Scoring, Lot-Sizing MOQ & Đơn vị rời rạc, Kiểm tra lô hàng FEFO, Bộ điều phối AI Agent Google Gemini với 4 Tools Function Calling an toàn và lưu nhật ký suy luận.
-    * **Thống kê & Dự báo Dashboard:** Thẻ chỉ số tổng quan, biểu đồ xu hướng 12 tháng, dự báo 7 ngày.
-    * **Phiếu đề xuất mua hàng AI (Human-in-the-loop):** Phê duyệt / Từ chối / Sửa đề xuất & Tự động sinh Đơn mua hàng (DON_MUA_HANG) khi duyệt.
+
+    ### Tính năng hoàn thiện (Tuần 1 – Tuần 12):
+    * **Quản lý tồn kho, Lô hàng FEFO & Điểm đặt hàng lại (ROP):** Cảnh báo ĐỎ (Nguy cơ thiếu), VÀNG (Tồn dư), XANH (An toàn), xuất kho tự động trừ lô hết hạn sớm nhất.
+    * **Nhà cung cấp & Giải thuật MCDM:** Xếp hạng NCC đa tiêu chí (Giá 40%, Lead Time 30%, Chất lượng 15%, Uy tín 15%).
+    * **Quy trình làm sạch dữ liệu & Định mức BOM (Tuần 5):** Làm sạch dữ liệu bán hàng POS 12 tháng (IQR, khử trùng lặp), bóc tách 12 món thành 15 nguyên liệu.
+    * **Mô hình Dự báo Nhu cầu Chuỗi thời gian AI (Tuần 6):** Đối sánh 5 mô hình Baseline vs ML (Ensemble_HW_Ridge, Holt-Winters, Fourier Ridge), dự báo 7 ngày tới kèm 95% CI.
+    * **Kế hoạch Bổ sung ROP & Hybrid Multi-Model AI Agent (Tuần 7 & 9):** Dynamic ROP, Lot-Sizing MOQ, Gemini Function Calling 4 Tools an toàn, nhật ký suy luận chi tiết.
+    * **Workflow Phê duyệt Human-in-the-loop (Tuần 8):** Điều chỉnh số lượng trực tiếp (`PUT /proposals/{id}/details`), tính lại tổng tiền, chốt trạng thái không sửa lại, bắt buộc lý do từ chối, lịch sử duyệt bất biến.
+    * **Tích hợp End-to-End Đơn mua hàng & Nhập kho (Tuần 10):** Tự động sinh `DON_MUA_HANG` theo từng NCC, cập nhật trạng thái (`PATCH /proposals/orders/{id}`), nhận hàng & nhập kho nguyên tử (`POST /proposals/orders/{id}/receive`), cập nhật tồn kho & Dashboard tức thì.
+    * **Bảo mật RBAC, Vận hành & Kiểm thử tự động (Tuần 11 – 12):** JWT + phân quyền 3 vai trò (`QUAN_LY`, `NHAN_VIEN_KHO`, `ADMIN`), tác vụ nền định kỳ, kiểm tra sức khỏe `/health` & `/api/v1/system/status`.
     """,
-    version="1.0.0"
+    version="2.0.0",
+    lifespan=lifespan,
 )
 
-# Cấu hình CORS cho Next.js Frontend
+# Cấu hình CORS cho Frontend
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Hỗ trợ linh hoạt cho localhost:3000 và các IP nội bộ
+    allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -66,16 +80,24 @@ app.add_middleware(
 # Đăng ký Router API V1
 app.include_router(api_router, prefix=settings.API_V1_STR)
 
+
 @app.get("/", tags=["Hệ thống"])
 def root():
     return {
         "project": settings.PROJECT_NAME,
+        "version": "2.0.0",
         "status": "online",
         "docs_url": "/docs",
         "redoc_url": "/redoc",
-        "api_v1": settings.API_V1_STR
+        "api_v1": settings.API_V1_STR,
     }
 
+
 @app.get("/health", tags=["Hệ thống"])
-def health_check():
-    return {"status": "healthy"}
+def health_check(db: Session = Depends(get_db)):
+    try:
+        db.execute(text("SELECT 1"))
+        dialect = db.bind.dialect.name if db.bind is not None else "unknown"
+        return {"status": "healthy", "database": "connected", "dialect": dialect, "version": "2.0.0"}
+    except Exception as e:
+        return {"status": "degraded", "database": f"error: {e}", "version": "2.0.0"}

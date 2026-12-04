@@ -11,11 +11,14 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
+from app.api.deps import require_roles
 from app.core.database import get_db
+from app.models.user import User
 from app.schemas.bo_sung import (
     KeHoachBoSungNguyenLieuOut,
     KetQuaAiAgentOut,
     KienTrucMultiModelOut,
+    NhatKyAiAgentChiTietOut,
     NhatKyAiAgentOut,
     YeuCauChayAiAgent,
     YeuCauTaoDeXuatBoSung,
@@ -23,6 +26,7 @@ from app.schemas.bo_sung import (
 from app.schemas.proposal import PurchaseProposalOut
 from app.services.dich_vu_ke_hoach_bo_sung import (
     chay_ai_procurement_agent,
+    lay_chi_tiet_nhat_ky_agent,
     lay_lich_su_nhat_ky_agent,
     lay_thong_tin_kien_truc_multi_model,
     tao_de_xuat_bo_sung_mot_nguyen_lieu,
@@ -72,6 +76,7 @@ def tao_de_xuat_bo_sung(
 def kich_hoat_hybrid_ai_agent(
     yeu_cau: Optional[YeuCauChayAiAgent] = None,
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("QUAN_LY")),
 ):
     try:
         return chay_ai_procurement_agent(db=db, yeu_cau=yeu_cau)
@@ -98,3 +103,18 @@ def doc_nhat_ky_ai_agent(
     db: Session = Depends(get_db),
 ):
     return lay_lich_su_nhat_ky_agent(db=db, gioi_han=gioi_han)
+
+
+@router.get(
+    "/ai-agent/nhat-ky/{ma_nhat_ky}",
+    response_model=NhatKyAiAgentChiTietOut,
+    summary="Chi tiết một phiên chạy AI Agent kèm dòng thời gian gọi Tool",
+)
+def doc_chi_tiet_nhat_ky_ai_agent(
+    ma_nhat_ky: int,
+    db: Session = Depends(get_db),
+):
+    item = lay_chi_tiet_nhat_ky_agent(db=db, ma_nhat_ky=ma_nhat_ky)
+    if not item:
+        raise HTTPException(status_code=404, detail="Không tìm thấy nhật ký AI Agent")
+    return item

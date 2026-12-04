@@ -49,6 +49,7 @@ from app.schemas.bo_sung import (
     KetQuaAiAgentOut,
     KienTrucMultiModelOut,
     NhaCungCapChonOut,
+    NhatKyAiAgentChiTietOut,
     NhatKyAiAgentOut,
     ThanhPhanMoHinhAiOut,
     YeuCauChayAiAgent,
@@ -1162,9 +1163,12 @@ def chay_ai_procurement_agent(
     )
 
     # Thử gọi Gemini Cloud Function Calling nếu người dùng đã cấu hình GEMINI_API_KEY
+    yeu_cau_cho_llm = yeu_cau.yeu_cau
+    if yeu_cau.ma_nguyen_lieu is not None:
+        yeu_cau_cho_llm = f"{yeu_cau.yeu_cau} (Phạm vi ưu tiên: chỉ phân tích nguyên liệu ma_nguyen_lieu={int(yeu_cau.ma_nguyen_lieu)})."
     cloud_res = _goi_gemini_cloud_function_calling(
         db=db,
-        yeu_cau_text=yeu_cau.yeu_cau,
+        yeu_cau_text=yeu_cau_cho_llm,
         mo_hinh_llm=mo_hinh_llm,
         cho_phep_tao_phieu=yeu_cau.tao_phieu_de_xuat,
     )
@@ -1231,11 +1235,18 @@ def chay_ai_procurement_agent(
         )
         ds_canh_bao = canh_bao_res["danh_sach_nguyen_lieu"]
 
-        # Nếu tất cả đều trên ROP, chọn 2 nguyên liệu có tỷ lệ Tồn/ROP thấp nhất để lập kế hoạch dự phòng
+        # Nếu không có mặt hàng dưới ROP trong phạm vi chọn:
+        # - Nếu người dùng chỉ định `ma_nguyen_lieu`, phân tích đúng nguyên liệu đó (không nhảy sang món khác)
+        # - Nếu quét toàn kho, chọn 2 nguyên liệu có tỷ lệ Tồn/ROP thấp nhất để lập kế hoạch dự phòng
         if not ds_canh_bao:
             all_kh = xay_dung_ke_hoach_bo_sung(db, chi_lay_can_dat=False)
-            all_kh.sort(key=lambda x: x.ton_kho_hien_tai / max(x.diem_dat_hang_lai_rop, 1.0))
-            for item in all_kh[:2]:
+            if yeu_cau.ma_nguyen_lieu is not None:
+                target_kh = [x for x in all_kh if x.ma_nguyen_lieu == int(yeu_cau.ma_nguyen_lieu)]
+                candidates = target_kh
+            else:
+                all_kh.sort(key=lambda x: x.ton_kho_hien_tai / max(x.diem_dat_hang_lai_rop, 1.0))
+                candidates = all_kh[:2]
+            for item in candidates:
                 ds_canh_bao.append(
                     {
                         "ma_nguyen_lieu": item.ma_nguyen_lieu,
@@ -1246,7 +1257,7 @@ def chay_ai_procurement_agent(
                         "ton_an_toan_goi_y_ai": item.ton_an_toan_goi_y_ai,
                         "diem_dat_hang_lai_rop": item.diem_dat_hang_lai_rop,
                         "so_luong_can_dat_du_kien": max(item.so_luong_can_dat, item.muc_ton_an_toan),
-                        "can_dat_hang": True,
+                        "can_dat_hang": item.can_dat_hang,
                         "canh_bao_lo_sap_het_han": item.canh_bao_lo_sap_het_han,
                     }
                 )
@@ -1481,6 +1492,30 @@ def lay_lich_su_nhat_ky_agent(db: Session, gioi_han: int = 20) -> List[NhatKyAiA
         .all()
     )
     return [NhatKyAiAgentOut.model_validate(r) for r in rows]
+
+
+def lay_chi_tiet_nhat_ky_agent(db: Session, ma_nhat_ky: int) -> Optional[NhatKyAiAgentChiTietOut]:
+    row = db.query(NhatKyAiAgent).filter(NhatKyAiAgent.ma_nhat_ky == ma_nhat_ky).first()
+    if not row:
+        return None
+    try:
+        raw_steps = json.loads(row.danh_sach_tool_da_goi or "[]")
+        steps = [BuocGoiToolAgentOut(**s) for s in raw_steps if isinstance(s, dict)]
+    except Exception:
+        steps = []
+    return NhatKyAiAgentChiTietOut(
+        ma_nhat_ky=row.ma_nhat_ky,
+        thoi_gian=row.thoi_gian,
+        yeu_cau_dau_vao=row.yeu_cau_dau_vao,
+        che_do_agent=row.che_do_agent,
+        mo_hinh_llm=row.mo_hinh_llm,
+        cac_mo_hinh_ket_hop=row.cac_mo_hinh_ket_hop,
+        so_buoc_suy_luan=row.so_buoc_suy_luan,
+        ma_phieu_de_xuat=row.ma_phieu_de_xuat,
+        phan_hoi_agent=row.phan_hoi_agent,
+        thoi_gian_xu_ly_giay=row.thoi_gian_xu_ly_giay,
+        danh_sach_tool_da_goi=steps,
+    )
 
 
 def lay_thong_tin_kien_truc_multi_model() -> KienTrucMultiModelOut:

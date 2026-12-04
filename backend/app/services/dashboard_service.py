@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta
 
 from app.models.ingredient import Ingredient
 from app.models.inventory import Batch, InventoryTransaction
-from app.models.proposal import PurchaseProposal
+from app.models.proposal import PurchaseOrder, PurchaseProposal
 from app.models.forecast import DemandForecast
 from app.models.supplier import SupplierQuotation
 from app.models.recipe import DailyIngredientConsumption
@@ -42,8 +42,23 @@ def get_dashboard_stats(db: Session) -> DashboardStatsOut:
         total_valuation += ing.ton_kho_hien_tai * price
 
     pending_proposals = db.query(PurchaseProposal).filter(
-        PurchaseProposal.trang_thai == "CHO_DUYET"
+        PurchaseProposal.trang_thai.in_(["CHO_DUYET", "DA_SUA"])
     ).count()
+
+    # Tuần 10: Thống kê trạng thái Đơn mua hàng End-to-End
+    today = date.today()
+    orders = db.query(PurchaseOrder).all()
+    don_cho_giao = 0
+    don_qua_han = 0
+    don_hoan_thanh = 0
+    for o in orders:
+        if o.trang_thai == "HOAN_THANH":
+            don_hoan_thanh += 1
+        elif o.trang_thai in ("DA_GUI_NCC", "DANG_GIAO"):
+            if o.ngay_giao_du_kien and o.ngay_giao_du_kien.date() < today:
+                don_qua_han += 1
+            else:
+                don_cho_giao += 1
 
     safe_rate = round((safe_count / total_count * 100) if total_count > 0 else 100.0, 1)
 
@@ -53,7 +68,10 @@ def get_dashboard_stats(db: Session) -> DashboardStatsOut:
         nguy_co_ton_du=overstock_count,
         phieu_cho_duyet=pending_proposals,
         tong_gia_tri_ton_kho=round(total_valuation, 2),
-        ty_le_an_toan=safe_rate
+        ty_le_an_toan=safe_rate,
+        don_cho_giao=don_cho_giao,
+        don_qua_han=don_qua_han,
+        don_hoan_thanh=don_hoan_thanh,
     )
 
 

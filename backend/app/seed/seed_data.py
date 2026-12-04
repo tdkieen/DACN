@@ -18,7 +18,7 @@ from app.models.supplier import Supplier, SupplierQuotation
 from app.models.inventory import Batch, InventoryTransaction
 from app.models.recipe import MenuItem, RecipeBOM, NhatKyXuLyDuLieu
 from app.models.forecast import DemandForecast, LanChayMoHinh
-from app.models.proposal import PurchaseProposal, ProposalDetail, ApprovalHistory
+from app.models.proposal import PurchaseOrder, PurchaseProposal, ProposalDetail, ApprovalHistory
 from app.models.user import User
 from app.services.dich_vu_dinh_muc_bom import chay_quy_trinh_boc_tach_bom
 from app.services.dich_vu_du_bao_ai import chay_huan_luyen_va_du_bao_ai
@@ -45,6 +45,23 @@ def seed_database(db: Session):
             )
         else:
             print(f"[INFO] Co so du lieu da co {existing_ing} nguyen lieu, du lieu BOM Tuan 5 va Mo hinh AI Tuan 6. Bo qua seed.")
+
+        # Đảm bảo phiếu đã duyệt (#2) luôn có đơn mua hàng tương ứng cho luồng E2E Tuần 10
+        if db.query(PurchaseOrder).count() == 0:
+            p2 = db.query(PurchaseProposal).filter(
+                PurchaseProposal.ma_phieu_de_xuat == 2,
+                PurchaseProposal.trang_thai == "DA_DUYET",
+            ).first()
+            if p2:
+                db.add(PurchaseOrder(
+                    ma_phieu_de_xuat=2,
+                    ma_nha_cung_cap=4,
+                    ngay_tao=datetime.now() - timedelta(days=6),
+                    tong_tien=1640000.0,
+                    trang_thai="DA_GUI_NCC",
+                    ngay_giao_du_kien=datetime.now() + timedelta(days=2),
+                ))
+                db.commit()
         return
 
     today = date.today()
@@ -546,7 +563,7 @@ def seed_database(db: Session):
     proposal_pending = PurchaseProposal(
         ma_phieu_de_xuat=1,
         ngay_tao=now - timedelta(hours=3),
-        tong_tien_du_kien=12850000.0,
+        tong_tien_du_kien=12980000.0,
         trang_thai="CHO_DUYET",
         ly_do_tong_quan="AI Agent phát hiện 3 nguyên liệu chạm ngưỡng cảnh báo tồn kho (Tồn <= ROP) dựa trên dự báo tiêu thụ 7 ngày tới. Đề xuất đặt hàng sớm để tránh đứt gãy pha chế vào cao điểm cuối tuần.",
         nguoi_tao="AI Procurement Agent (Gemini Pro)"
@@ -589,7 +606,7 @@ def seed_database(db: Session):
     proposal_approved = PurchaseProposal(
         ma_phieu_de_xuat=2,
         ngay_tao=now - timedelta(days=7),
-        tong_tien_du_kien=3850000.0,
+        tong_tien_du_kien=1640000.0,
         trang_thai="DA_DUYET",
         ly_do_tong_quan="Bổ sung định kỳ tuần trước cho các dòng siro và bao bì.",
         nguoi_tao="AI Procurement Agent"
@@ -627,8 +644,19 @@ def seed_database(db: Session):
         thoi_gian_duyet=now - timedelta(days=6, hours=20)
     )
     db.add(approval_log)
+
+    # Đơn mua hàng tương ứng cho Phiếu #2 đã duyệt (Tuần 10 E2E)
+    order_from_p2 = PurchaseOrder(
+        ma_phieu_de_xuat=2,
+        ma_nha_cung_cap=4,
+        ngay_tao=now - timedelta(days=6, hours=20),
+        tong_tien=1640000.0,  # 2000*550 + 3000*180
+        trang_thai="DA_GUI_NCC",
+        ngay_giao_du_kien=now + timedelta(days=2),
+    )
+    db.add(order_from_p2)
     db.commit()
-    print("[SUCCESS] Da tao cac phieu de xuat mua hang (PHIEU_DE_XUAT_MUA) va lich su duyet.")
+    print("[SUCCESS] Da tao cac phieu de xuat mua hang (PHIEU_DE_XUAT_MUA), don mua hang va lich su duyet.")
 
     # 10. Tạo Thực Đơn 12 Món, Công Thức Bóc Tách (56 BOM) & Chạy Quy Trình Dữ Liệu 12 Tháng (Tuần 5)
     etl_report = chay_quy_trinh_boc_tach_bom(db, so_ngay=365)

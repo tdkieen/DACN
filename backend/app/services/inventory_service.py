@@ -262,17 +262,23 @@ def get_batches(
 
 def create_batch(db: Session, data: BatchCreate) -> BatchOut:
     """Nhập lô hàng mới vào kho, tự động cộng tồn kho nguyên liệu và ghi giao dịch NHAP."""
+    if not math.isfinite(data.so_luong_nhap) or data.so_luong_nhap <= 0:
+        raise ValueError("Số lượng nhập lô phải lớn hơn 0")
+    if not math.isfinite(data.don_gia_nhap) or data.don_gia_nhap < 0:
+        raise ValueError("Đơn giá nhập không được âm")
+
     ing = db.query(Ingredient).filter(Ingredient.ma_nguyen_lieu == data.ma_nguyen_lieu).first()
     if not ing:
         raise ValueError("Nguyên liệu không tồn tại")
 
+    qty_remaining = data.so_luong_con_lai if data.so_luong_con_lai > 0 else data.so_luong_nhap
     batch = Batch(
         ma_nguyen_lieu=data.ma_nguyen_lieu,
         ma_lo_nha_cung_cap=data.ma_lo_nha_cung_cap,
-        so_luong_nhap=data.so_luong_nhap,
-        so_luong_con_lai=data.so_luong_con_lai if data.so_luong_con_lai > 0 else data.so_luong_nhap,
+        so_luong_nhap=round(float(data.so_luong_nhap), 3),
+        so_luong_con_lai=round(float(qty_remaining), 3),
         han_su_dung=data.han_su_dung,
-        don_gia_nhap=data.don_gia_nhap,
+        don_gia_nhap=round(float(data.don_gia_nhap), 2),
     )
     db.add(batch)
 
@@ -338,20 +344,33 @@ def get_inventory_transactions(
     return results
 
 
+VALID_TX_TYPES = {"NHAP", "XUAT_BAN", "HAO_HUT", "KIEM_KE"}
+
+
 def record_transaction(db: Session, data: InventoryTransactionCreate) -> InventoryTransactionOut:
+    tx_type = (data.loai_giao_dich or "").strip().upper()
+    if tx_type not in VALID_TX_TYPES:
+        raise ValueError(f"Loại giao dịch không hợp lệ. Phải thuộc: {', '.join(sorted(VALID_TX_TYPES))}")
+    if not math.isfinite(data.so_luong) or data.so_luong < 0:
+        raise ValueError("Số lượng giao dịch không được âm")
+    if tx_type != "KIEM_KE" and data.so_luong <= 0:
+        raise ValueError(f"Số lượng cho giao dịch {tx_type} phải lớn hơn 0")
+
     ing = db.query(Ingredient).filter(Ingredient.ma_nguyen_lieu == data.ma_nguyen_lieu).first()
     if not ing:
         raise ValueError("Nguyên liệu không tồn tại")
 
-    if data.loai_giao_dich == "NHAP":
+    if tx_type == "NHAP":
         ing.ton_kho_hien_tai = round(ing.ton_kho_hien_tai + data.so_luong, 3)
-    elif data.loai_giao_dich in ["XUAT_BAN", "HAO_HUT"]:
+    elif tx_type in ["XUAT_BAN", "HAO_HUT"]:
         ing.ton_kho_hien_tai = round(max(0.0, ing.ton_kho_hien_tai - data.so_luong), 3)
         deduct_batches_fefo(db, data.ma_nguyen_lieu, data.so_luong)
-    elif data.loai_giao_dich == "KIEM_KE":
+    elif tx_type == "KIEM_KE":
         ing.ton_kho_hien_tai = round(data.so_luong, 3)
 
-    tx = InventoryTransaction(**data.model_dump())
+    tx_payload = data.model_dump()
+    tx_payload["loai_giao_dich"] = tx_type
+    tx = InventoryTransaction(**tx_payload)
     db.add(tx)
     db.commit()
     db.refresh(tx)

@@ -1,6 +1,6 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from typing import Optional, List
-from datetime import datetime
+from datetime import datetime, date
 
 class ProposalDetailBase(BaseModel):
     ma_nguyen_lieu: int
@@ -12,6 +12,15 @@ class ProposalDetailBase(BaseModel):
 
 class ProposalDetailCreate(ProposalDetailBase):
     pass
+
+class ProposalDetailQtyItem(BaseModel):
+    """Một dòng điều chỉnh số lượng trong phiếu đề xuất (Tuần 8)."""
+    ma_chi_tiet: int
+    so_luong_de_xuat: float = Field(..., ge=0, description="Số lượng đề xuất mới (>= 0)")
+
+class ProposalDetailsUpdateRequest(BaseModel):
+    """Body cho PUT /api/v1/proposals/{id}/details."""
+    details: List[ProposalDetailQtyItem] = Field(..., min_length=1)
 
 class ProposalDetailOut(ProposalDetailBase):
     ma_chi_tiet: int
@@ -43,7 +52,8 @@ class PurchaseProposalBase(BaseModel):
     ly_do_tong_quan: Optional[str] = None
 
 class PurchaseProposalCreate(PurchaseProposalBase):
-    details: List[ProposalDetailCreate] = []
+    nguoi_tao: Optional[str] = None
+    details: List[ProposalDetailCreate] = Field(..., min_length=1)
 
 class PurchaseProposalOut(PurchaseProposalBase):
     ma_phieu_de_xuat: int
@@ -71,3 +81,25 @@ class PurchaseOrderOut(BaseModel):
     ngay_giao_du_kien: Optional[datetime] = None
 
     model_config = ConfigDict(from_attributes=True)
+
+class PurchaseOrderStatusUpdate(BaseModel):
+    """Body cho PATCH /api/v1/proposals/orders/{id} (Tuần 10)."""
+    trang_thai: str  # 'DA_GUI_NCC', 'DANG_GIAO', 'HOAN_THANH', 'HUY'
+
+class PurchaseOrderReceiveItem(BaseModel):
+    """Một dòng thực nhận khi nhập kho nguyên liệu từ đơn mua hàng."""
+    ma_nguyen_lieu: int
+    so_luong_thuc_nhan: float = Field(..., ge=0)
+    han_su_dung: Optional[date] = None
+    don_gia_nhap: Optional[float] = Field(None, ge=0)
+
+class PurchaseOrderReceiveRequest(BaseModel):
+    """Body cho POST /api/v1/proposals/orders/{id}/receive (nhận hàng & nhập kho giao dịch nguyên tử)."""
+    items: Optional[List[PurchaseOrderReceiveItem]] = None
+    ghi_chu: Optional[str] = None
+
+class PurchaseOrderDetailOut(PurchaseOrderOut):
+    """Chi tiết đơn mua hàng kèm các dòng nguyên liệu và các lô hàng đã nhập kho liên kết."""
+    chi_tiet_don_hang: List[ProposalDetailOut] = []
+    so_lo_da_nhap: int = 0
+    da_nhap_kho: bool = False

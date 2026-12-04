@@ -67,6 +67,10 @@ class Settings:
     # Muốn bật lại: đặt biến môi trường AUTH_ENABLED=true
     AUTH_ENABLED: bool = os.getenv("AUTH_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on")
 
+    # Tác vụ nền định kỳ (Tuần 11: quét ROP & kiểm tra hạn dự báo)
+    SCHEDULER_ENABLED: bool = os.getenv("SCHEDULER_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on")
+    SCHEDULER_INTERVAL_MINUTES: int = int(os.getenv("SCHEDULER_INTERVAL_MINUTES", "60"))
+
     # Cấu hình Google Gemini API cho Kiến trúc Kết hợp Đa Mô hình (Hybrid Multi-Model AI Agent - Tuần 7)
     @property
     def GEMINI_API_KEY(self) -> str:

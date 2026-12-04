@@ -11,11 +11,16 @@ if hasattr(sys.stdout, 'reconfigure'):
 
 from app.core.database import SessionLocal, Base, engine
 from app.api.v1.endpoints import (
-    dashboard, ingredients, suppliers, inventory, proposals, auth, dinh_muc_bom, du_bao_ai, bo_sung
+    dashboard, ingredients, suppliers, inventory, proposals, auth, dinh_muc_bom, du_bao_ai, bo_sung, system
 )
 from app.schemas.supplier import SupplierQuotationCreate
 from app.schemas.inventory import InventoryTransactionCreate
-from app.schemas.proposal import ProposalActionRequest
+from app.schemas.proposal import (
+    ProposalActionRequest,
+    ProposalDetailQtyItem,
+    ProposalDetailsUpdateRequest,
+    PurchaseOrderStatusUpdate,
+)
 from app.schemas.user import UserLogin
 from app.schemas.dinh_muc_bom import (
     YeuCauMoPhongBom,
@@ -152,18 +157,78 @@ def test_endpoints():
         orders_p1 = proposals.read_proposal_orders(1, db)
         print(f"  [OK] read_proposal_orders(1): Tu dong sinh {len(orders_p1)} don mua hang (DON_MUA_HANG) gui NCC")
         assert len(orders_p1) > 0
-        all_orders = proposals.read_purchase_orders(None, None, db)
+        all_orders = proposals.read_purchase_orders(None, None, None, db)
         print(f"  [OK] read_purchase_orders (all): {len(all_orders)} don mua hang trong he thong")
         assert len(all_orders) >= len(orders_p1)
 
+        # Tuần 8: Chặn duyệt lại phiếu đã chốt (DA_DUYET)
+        try:
+            proposals.action_proposal(
+                1,
+                ProposalActionRequest(hanh_dong="APPROVE", y_kien="Thu duyet lai"),
+                db,
+                quan_ly,
+            )
+            raise AssertionError("Phieu DA_DUYET khong duoc phep duyet lai")
+        except HTTPException as e:
+            assert e.status_code == 400
+        print("  [OK] Tuan 8 guard: Chan duyet lai phieu da chot (400)")
+
         # Test AI tự động quét kho & lập đề xuất
-        ai_prop = proposals.trigger_ai_proposal(db)
+        ai_prop = proposals.trigger_ai_proposal(db, quan_ly)
         print(
             f"  [OK] trigger_ai_proposal: Phieu #{ai_prop.ma_phieu_de_xuat}, "
             f"Tong tien: {ai_prop.tong_tien_du_kien:,.0f}d, Details: {len(ai_prop.details)} mat hang"
         )
         assert ai_prop.tong_tien_du_kien > 0
         assert len(ai_prop.details) > 0
+
+        # Tuần 8: Sửa số lượng dòng chi tiết (PUT /proposals/{id}/details) -> tính lại tổng tiền -> MODIFY -> APPROVE
+        first_det = ai_prop.details[0]
+        edited_prop = proposals.edit_proposal_details(
+            ai_prop.ma_phieu_de_xuat,
+            ProposalDetailsUpdateRequest(
+                details=[ProposalDetailQtyItem(ma_chi_tiet=first_det.ma_chi_tiet, so_luong_de_xuat=3.0)]
+            ),
+            db,
+            quan_ly,
+        )
+        assert edited_prop.details[0].so_luong_de_xuat == 3.0
+        proposals.action_proposal(
+            ai_prop.ma_phieu_de_xuat,
+            ProposalActionRequest(hanh_dong="MODIFY", y_kien="Dieu chinh so luong test Tuan 8"),
+            db,
+            quan_ly,
+        )
+        approved_ai = proposals.action_proposal(
+            ai_prop.ma_phieu_de_xuat,
+            ProposalActionRequest(hanh_dong="APPROVE", y_kien="Duyet sau khi chinh sua"),
+            db,
+            quan_ly,
+        )
+        assert approved_ai.trang_thai == "DA_DUYET"
+        ai_orders = proposals.read_proposal_orders(ai_prop.ma_phieu_de_xuat, db)
+        assert round(sum(o.tong_tien for o in ai_orders), 2) == approved_ai.tong_tien_du_kien
+        print(f"  [OK] Tuan 8 edit & approve: Tong tien don mua ({approved_ai.tong_tien_du_kien:,.0f}d) khop so luong da sua")
+
+        # Tuần 10: Cập nhật trạng thái đơn mua hàng & nhận hàng nhập kho nguyên tử
+        order_to_receive = ai_orders[0]
+        patched_order = proposals.patch_purchase_order_status(
+            order_to_receive.ma_don_mua,
+            PurchaseOrderStatusUpdate(trang_thai="DANG_GIAO"),
+            db,
+            thu_kho,
+        )
+        assert patched_order.trang_thai == "DANG_GIAO"
+        received_order = proposals.receive_order_to_inventory(
+            order_to_receive.ma_don_mua,
+            None,
+            db,
+            thu_kho,
+        )
+        assert received_order.trang_thai == "HOAN_THANH"
+        assert received_order.da_nhap_kho is True
+        print(f"  [OK] Tuan 10 E2E order receive: Don #{received_order.ma_don_mua} -> HOAN_THANH ({received_order.so_lo_da_nhap} lo da nhap)")
 
         # 6. Auth
         token = auth.login(UserLogin(email="quanly@coffee.vn", mat_khau="admin123"), db)
@@ -370,9 +435,18 @@ def test_endpoints():
 
         nhat_ky_agent = bo_sung.doc_nhat_ky_ai_agent(gioi_han=10, db=db)
         assert len(nhat_ky_agent) >= 1
+        chi_tiet_nk = bo_sung.doc_chi_tiet_nhat_ky_ai_agent(ma_nhat_ky=nhat_ky_agent[0].ma_nhat_ky, db=db)
+        assert len(chi_tiet_nk.danh_sach_tool_da_goi) >= 4
         print(f"  [OK] bo_sung.doc_nhat_ky_ai_agent: Luu vet {len(nhat_ky_agent)} phien suy luan cua AI Agent")
 
-        print("\n[SUCCESS] TOAN BO 100% CAC ENDPOINT VA QUY TRINH DU LIEU - AI (DEN TUAN 7 HYBRID MULTI-MODEL) DA PASS HOAN HAO!\n")
+        # 10. Tuần 11: Trạng thái hệ thống & Tác vụ bảo trì định kỳ
+        sys_status = system.read_system_status(db=db)
+        assert sys_status["status"] == "healthy"
+        maint = system.trigger_maintenance(db=db, current_user=admin)
+        assert maint["status"] == "completed"
+        print(f"  [OK] system.read_system_status & trigger_maintenance: status={sys_status['status']}, dialect={sys_status['database']['dialect']}")
+
+        print("\n[SUCCESS] TOAN BO 100% CAC ENDPOINT VA QUY TRINH DU LIEU - AI (TUAN 1 - TUAN 12) DA PASS HOAN HAO!\n")
 
     finally:
         db.close()
