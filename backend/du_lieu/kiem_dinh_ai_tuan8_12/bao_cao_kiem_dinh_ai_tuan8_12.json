@@ -1,0 +1,326 @@
+{
+  "thoi_gian_kiem_dinh": "2026-12-05T21:56:01.443772",
+  "nguoi_thuc_hien": "Ngô Kế Nhật Trường (2380602390) - AI & Data Engineer",
+  "tuan_6_12_mo_hinh_ml": {
+    "so_nguyen_lieu": 15,
+    "baseline_mape_tb": 15.05,
+    "ml_mape_tb": 5.99,
+    "muc_giam_sai_so_mape_pct": 60.2,
+    "baseline_mae_tb": 12.7174,
+    "ml_mae_tb": 3.6113,
+    "mo_hinh_tot_nhat_pho_bien": "Ensemble_HW_Ridge",
+    "thoi_gian_huan_luyen_giay": 3.408,
+    "bang_xep_hang_5_mo_hinh": [
+      {
+        "ten_mo_hinh": "Ensemble_HW_Ridge",
+        "nhom_mo_hinh": "ML",
+        "so_nguyen_lieu_thang": 10,
+        "val_mape_tb": 5.04,
+        "test_mape_tb": 5.94,
+        "test_smape_tb": 6.06,
+        "test_mae_tb": 3.6092,
+        "test_rmse_tb": 5.0908,
+        "test_r2_tb": 0.8478,
+        "mape_ngay_thuong_tb": 5.98,
+        "mape_cuoi_tuan_tb": 5.87,
+        "cai_thien_mape_so_voi_baseline_pct": 60.51,
+        "khoang_tin_cay_bootstrap_95_mape": [
+          5.34,
+          6.53
+        ]
+      },
+      {
+        "ten_mo_hinh": "Fourier_Ridge_ML",
+        "nhom_mo_hinh": "ML",
+        "so_nguyen_lieu_thang": 0,
+        "val_mape_tb": 5.34,
+        "test_mape_tb": 6.02,
+        "test_smape_tb": 6.04,
+        "test_mae_tb": 3.8697,
+        "test_rmse_tb": 5.1803,
+        "test_r2_tb": 0.8503,
+        "mape_ngay_thuong_tb": 6.0,
+        "mape_cuoi_tuan_tb": 6.07,
+        "cai_thien_mape_so_voi_baseline_pct": 60.0,
+        "khoang_tin_cay_bootstrap_95_mape": [
+          5.55,
+          6.59
+        ]
+      },
+      {
+        "ten_mo_hinh": "HoltWinters_Seasonal",
+        "nhom_mo_hinh": "ML",
+        "so_nguyen_lieu_thang": 5,
+        "val_mape_tb": 5.11,
+        "test_mape_tb": 6.15,
+        "test_smape_tb": 6.33,
+        "test_mae_tb": 3.7145,
+        "test_rmse_tb": 5.1942,
+        "test_r2_tb": 0.8354,
+        "mape_ngay_thuong_tb": 6.23,
+        "mape_cuoi_tuan_tb": 5.95,
+        "cai_thien_mape_so_voi_baseline_pct": 59.13,
+        "khoang_tin_cay_bootstrap_95_mape": [
+          5.5,
+          6.81
+        ]
+      },
+      {
+        "ten_mo_hinh": "Seasonal_Naive_7D",
+        "nhom_mo_hinh": "BASELINE",
+        "so_nguyen_lieu_thang": 0,
+        "val_mape_tb": 6.96,
+        "test_mape_tb": 7.43,
+        "test_smape_tb": 7.67,
+        "test_mae_tb": 4.39,
+        "test_rmse_tb": 6.0501,
+        "test_r2_tb": 0.7591,
+        "mape_ngay_thuong_tb": 7.5,
+        "mape_cuoi_tuan_tb": 7.27,
+        "cai_thien_mape_so_voi_baseline_pct": 50.6,
+        "khoang_tin_cay_bootstrap_95_mape": [
+          6.6,
+          8.26
+        ]
+      },
+      {
+        "ten_mo_hinh": "Baseline_MA7",
+        "nhom_mo_hinh": "BASELINE",
+        "so_nguyen_lieu_thang": 0,
+        "val_mape_tb": 16.93,
+        "test_mape_tb": 15.05,
+        "test_smape_tb": 15.39,
+        "test_mae_tb": 12.7174,
+        "test_rmse_tb": 15.7827,
+        "test_r2_tb": 0.0415,
+        "mape_ngay_thuong_tb": 11.83,
+        "mape_cuoi_tuan_tb": 22.97,
+        "cai_thien_mape_so_voi_baseline_pct": 0.0,
+        "khoang_tin_cay_bootstrap_95_mape": [
+          14.66,
+          15.46
+        ]
+      }
+    ]
+  },
+  "tuan_11_do_nhay_mcdm": {
+    "tong_nguyen_lieu": 15,
+    "so_nguyen_lieu_da_ncc": 4,
+    "so_nguyen_lieu_nhay_cam_trong_so": 0,
+    "chi_tiet": [
+      {
+        "ma_nguyen_lieu": 1,
+        "ten_nguyen_lieu": "Hạt cà phê Robusta Buôn Ma Thuột",
+        "so_nha_cung_cap_bao_gia": 2,
+        "ncc_can_bang": "Công ty Nguyên Liệu Pha Chế Vinbar",
+        "diem_can_bang": 95.32,
+        "ncc_uu_tien_gia": "Công ty Nguyên Liệu Pha Chế Vinbar",
+        "diem_uu_tien_gia": 94.43,
+        "ncc_uu_tien_giao_nhanh": "Công ty Nguyên Liệu Pha Chế Vinbar",
+        "diem_uu_tien_giao_nhanh": 97.01,
+        "nhay_cam_trong_so": false
+      },
+      {
+        "ma_nguyen_lieu": 2,
+        "ten_nguyen_lieu": "Hạt cà phê Arabica Cầu Đất",
+        "so_nha_cung_cap_bao_gia": 2,
+        "ncc_can_bang": "Công ty Nguyên Liệu Pha Chế Vinbar",
+        "diem_can_bang": 95.04,
+        "ncc_uu_tien_gia": "Công ty Nguyên Liệu Pha Chế Vinbar",
+        "diem_uu_tien_gia": 94.01,
+        "ncc_uu_tien_giao_nhanh": "Công ty Nguyên Liệu Pha Chế Vinbar",
+        "diem_uu_tien_giao_nhanh": 96.87,
+        "nhay_cam_trong_so": false
+      },
+      {
+        "ma_nguyen_lieu": 3,
+        "ten_nguyen_lieu": "Sữa tươi tiệt trùng Barista 1L",
+        "so_nha_cung_cap_bao_gia": 2,
+        "ncc_can_bang": "Đại lý Phân phối Sữa Horeca Sài Gòn",
+        "diem_can_bang": 98.5,
+        "ncc_uu_tien_gia": "Đại lý Phân phối Sữa Horeca Sài Gòn",
+        "diem_uu_tien_gia": 98.8,
+        "ncc_uu_tien_giao_nhanh": "Đại lý Phân phối Sữa Horeca Sài Gòn",
+        "diem_uu_tien_giao_nhanh": 98.8,
+        "nhay_cam_trong_so": false
+      },
+      {
+        "ma_nguyen_lieu": 4,
+        "ten_nguyen_lieu": "Sữa đặc Phương Nam 1.284kg",
+        "so_nha_cung_cap_bao_gia": 1,
+        "ncc_can_bang": "Đại lý Phân phối Sữa Horeca Sài Gòn",
+        "diem_can_bang": 98.5,
+        "ncc_uu_tien_gia": "Đại lý Phân phối Sữa Horeca Sài Gòn",
+        "diem_uu_tien_gia": 98.8,
+        "ncc_uu_tien_giao_nhanh": "Đại lý Phân phối Sữa Horeca Sài Gòn",
+        "diem_uu_tien_giao_nhanh": 98.8,
+        "nhay_cam_trong_so": false
+      },
+      {
+        "ma_nguyen_lieu": 5,
+        "ten_nguyen_lieu": "Sữa tươi thanh trùng Đà Lạt Milk 950ml",
+        "so_nha_cung_cap_bao_gia": 1,
+        "ncc_can_bang": "Đại lý Phân phối Sữa Horeca Sài Gòn",
+        "diem_can_bang": 98.5,
+        "ncc_uu_tien_gia": "Đại lý Phân phối Sữa Horeca Sài Gòn",
+        "diem_uu_tien_gia": 98.8,
+        "ncc_uu_tien_giao_nhanh": "Đại lý Phân phối Sữa Horeca Sài Gòn",
+        "diem_uu_tien_giao_nhanh": 98.8,
+        "nhay_cam_trong_so": false
+      },
+      {
+        "ma_nguyen_lieu": 6,
+        "ten_nguyen_lieu": "Siro Đào Monin 700ml",
+        "so_nha_cung_cap_bao_gia": 1,
+        "ncc_can_bang": "Công ty Nguyên Liệu Pha Chế Vinbar",
+        "diem_can_bang": 97.9,
+        "ncc_uu_tien_gia": "Công ty Nguyên Liệu Pha Chế Vinbar",
+        "diem_uu_tien_gia": 98.3,
+        "ncc_uu_tien_giao_nhanh": "Công ty Nguyên Liệu Pha Chế Vinbar",
+        "diem_uu_tien_giao_nhanh": 98.3,
+        "nhay_cam_trong_so": false
+      },
+      {
+        "ma_nguyen_lieu": 7,
+        "ten_nguyen_lieu": "Siro Dâu Torani 750ml",
+        "so_nha_cung_cap_bao_gia": 1,
+        "ncc_can_bang": "Công ty Nguyên Liệu Pha Chế Vinbar",
+        "diem_can_bang": 97.9,
+        "ncc_uu_tien_gia": "Công ty Nguyên Liệu Pha Chế Vinbar",
+        "diem_uu_tien_gia": 98.3,
+        "ncc_uu_tien_giao_nhanh": "Công ty Nguyên Liệu Pha Chế Vinbar",
+        "diem_uu_tien_giao_nhanh": 98.3,
+        "nhay_cam_trong_so": false
+      },
+      {
+        "ma_nguyen_lieu": 8,
+        "ten_nguyen_lieu": "Xốt Socola Hershey 1.36kg",
+        "so_nha_cung_cap_bao_gia": 1,
+        "ncc_can_bang": "Công ty Nguyên Liệu Pha Chế Vinbar",
+        "diem_can_bang": 97.9,
+        "ncc_uu_tien_gia": "Công ty Nguyên Liệu Pha Chế Vinbar",
+        "diem_uu_tien_gia": 98.3,
+        "ncc_uu_tien_giao_nhanh": "Công ty Nguyên Liệu Pha Chế Vinbar",
+        "diem_uu_tien_giao_nhanh": 98.3,
+        "nhay_cam_trong_so": false
+      },
+      {
+        "ma_nguyen_lieu": 9,
+        "ten_nguyen_lieu": "Bột Cacao Nguyên Chất Đắk Lắk",
+        "so_nha_cung_cap_bao_gia": 2,
+        "ncc_can_bang": "Công ty Nguyên Liệu Pha Chế Vinbar",
+        "diem_can_bang": 94.47,
+        "ncc_uu_tien_gia": "Công ty Nguyên Liệu Pha Chế Vinbar",
+        "diem_uu_tien_gia": 93.16,
+        "ncc_uu_tien_giao_nhanh": "Công ty Nguyên Liệu Pha Chế Vinbar",
+        "diem_uu_tien_giao_nhanh": 96.59,
+        "nhay_cam_trong_so": false
+      },
+      {
+        "ma_nguyen_lieu": 10,
+        "ten_nguyen_lieu": "Bột Matcha Uji Nhật Bản",
+        "so_nha_cung_cap_bao_gia": 1,
+        "ncc_can_bang": "Công ty Nguyên Liệu Pha Chế Vinbar",
+        "diem_can_bang": 97.9,
+        "ncc_uu_tien_gia": "Công ty Nguyên Liệu Pha Chế Vinbar",
+        "diem_uu_tien_gia": 98.3,
+        "ncc_uu_tien_giao_nhanh": "Công ty Nguyên Liệu Pha Chế Vinbar",
+        "diem_uu_tien_giao_nhanh": 98.3,
+        "nhay_cam_trong_so": false
+      },
+      {
+        "ma_nguyen_lieu": 11,
+        "ten_nguyen_lieu": "Bột Frappe Base tạo sánh",
+        "so_nha_cung_cap_bao_gia": 1,
+        "ncc_can_bang": "Công ty Nguyên Liệu Pha Chế Vinbar",
+        "diem_can_bang": 97.9,
+        "ncc_uu_tien_gia": "Công ty Nguyên Liệu Pha Chế Vinbar",
+        "diem_uu_tien_gia": 98.3,
+        "ncc_uu_tien_giao_nhanh": "Công ty Nguyên Liệu Pha Chế Vinbar",
+        "diem_uu_tien_giao_nhanh": 98.3,
+        "nhay_cam_trong_so": false
+      },
+      {
+        "ma_nguyen_lieu": 12,
+        "ten_nguyen_lieu": "Trà Đen Phúc Long Đặc Biệt",
+        "so_nha_cung_cap_bao_gia": 1,
+        "ncc_can_bang": "Công ty Trà Việt TeaMaster Bảo Lộc",
+        "diem_can_bang": 99.1,
+        "ncc_uu_tien_gia": "Công ty Trà Việt TeaMaster Bảo Lộc",
+        "diem_uu_tien_gia": 99.2,
+        "ncc_uu_tien_giao_nhanh": "Công ty Trà Việt TeaMaster Bảo Lộc",
+        "diem_uu_tien_giao_nhanh": 99.2,
+        "nhay_cam_trong_so": false
+      },
+      {
+        "ma_nguyen_lieu": 13,
+        "ten_nguyen_lieu": "Trà Ô Long Kim Tuyên Bảo Lộc",
+        "so_nha_cung_cap_bao_gia": 1,
+        "ncc_can_bang": "Công ty Trà Việt TeaMaster Bảo Lộc",
+        "diem_can_bang": 99.1,
+        "ncc_uu_tien_gia": "Công ty Trà Việt TeaMaster Bảo Lộc",
+        "diem_uu_tien_gia": 99.2,
+        "ncc_uu_tien_giao_nhanh": "Công ty Trà Việt TeaMaster Bảo Lộc",
+        "diem_uu_tien_giao_nhanh": 99.2,
+        "nhay_cam_trong_so": false
+      },
+      {
+        "ma_nguyen_lieu": 14,
+        "ten_nguyen_lieu": "Ly nhựa PET Takeaway 500ml",
+        "so_nha_cung_cap_bao_gia": 1,
+        "ncc_can_bang": "Tổng kho Bao bì Thực phẩm Tân Bình",
+        "diem_can_bang": 96.7,
+        "ncc_uu_tien_gia": "Tổng kho Bao bì Thực phẩm Tân Bình",
+        "diem_uu_tien_gia": 97.2,
+        "ncc_uu_tien_giao_nhanh": "Tổng kho Bao bì Thực phẩm Tân Bình",
+        "diem_uu_tien_giao_nhanh": 97.2,
+        "nhay_cam_trong_so": false
+      },
+      {
+        "ma_nguyen_lieu": 15,
+        "ten_nguyen_lieu": "Ống hút giấy sinh học bọc màng",
+        "so_nha_cung_cap_bao_gia": 1,
+        "ncc_can_bang": "Tổng kho Bao bì Thực phẩm Tân Bình",
+        "diem_can_bang": 96.7,
+        "ncc_uu_tien_gia": "Tổng kho Bao bì Thực phẩm Tân Bình",
+        "diem_uu_tien_gia": 97.2,
+        "ncc_uu_tien_giao_nhanh": "Tổng kho Bao bì Thực phẩm Tân Bình",
+        "diem_uu_tien_giao_nhanh": 97.2,
+        "nhay_cam_trong_so": false
+      }
+    ]
+  },
+  "tuan_8_9_ai_agent_va_guardrails": {
+    "guardrail_chan_dau_vao_loi": true,
+    "kich_ban_toan_kho": {
+      "che_do": "HYBRID_MULTI_MODEL_ORCHESTRATOR",
+      "so_buoc": 14,
+      "ma_phieu": 3,
+      "so_mat_hang": 6,
+      "tong_tien_du_kien": 22416360.0,
+      "thoi_gian_giay": 0.136
+    },
+    "kich_ban_uu_tien_giao_nhanh": {
+      "so_buoc": 13,
+      "da_kich_hoat_uu_tien_giao_nhanh": true,
+      "thoi_gian_giay": 0.1104
+    },
+    "kich_ban_nl_an_toan_4": {
+      "khong_tao_phieu": true,
+      "lap_luan_trung_thuc_tren_rop": true
+    }
+  },
+  "tuan_10_vong_khep_kin_e2e": {
+    "so_nl_duoi_rop_truoc_nhan_hang": 6,
+    "so_don_mua_sinh_ra": 3,
+    "phat_hien_hang_dang_giao_truoc_nhan": 38.35,
+    "canh_bao_trung_don": "Lưu ý đơn đang xử lý: đang có 40 kg chờ duyệt; đang giao 38,35 kg (DMH-0002)",
+    "so_nl_duoi_rop_sau_nhan_hang": 0
+  },
+  "tuan_11_tu_dong_lam_moi_du_bao": {
+    "so_nl_tuoi_truoc_bao_tri": 0,
+    "so_nl_tuoi_sau_bao_tri": 15,
+    "da_tu_dong_huan_luyen_lai": true,
+    "ngay_du_bao_moi_nhat": "2026-12-12"
+  }
+}

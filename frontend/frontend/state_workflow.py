@@ -44,6 +44,9 @@ class AgentState(State):
     log_page: int = 1
     log_open_id: int = 0
 
+    show_tool_steps: bool = False
+    show_tech_arch: bool = False
+
     # ---------- tải dữ liệu ----------
 
     async def load_agent_page(self):
@@ -146,6 +149,7 @@ class AgentState(State):
         self.agent_error = ""
         self.agent_result = {}
         self.agent_is_mock = False
+        self.show_tool_steps = False
         yield
         body: Row = {
             "yeu_cau": prompt,
@@ -221,6 +225,12 @@ class AgentState(State):
 
     def toggle_log(self, log_id: int):
         self.log_open_id = 0 if self.log_open_id == int(log_id) else int(log_id)
+
+    def toggle_tool_steps(self):
+        self.show_tool_steps = not self.show_tool_steps
+
+    def toggle_tech_arch(self):
+        self.show_tech_arch = not self.show_tech_arch
 
     @rx.var
     def log_total_pages(self) -> int:

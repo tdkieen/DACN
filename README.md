@@ -67,6 +67,7 @@ DACN/
 │   ├── chay_quy_trinh_bom.py   # Kịch bản bóc tách định mức BOM và làm sạch dữ liệu POS (Tuần 5)
 │   ├── chay_huan_luyen_du_bao.py # Kịch bản huấn luyện, so sánh 5 mô hình & dự báo 7 ngày AI (Tuần 6)
 │   ├── chay_ke_hoach_bo_sung_tuan7.py # Kịch bản tính ROP, MCDM & chạy Hybrid Multi-Model AI Agent (Tuần 7)
+│   ├── chay_kiem_dinh_ai_tuan8_12.py # Kịch bản kiểm định AI Agent, độ nhạy MCDM & tự làm mới ML (Tuần 8-12)
 │   ├── ket_noi_postgres.py     # Tiện ích kiểm tra và đồng bộ PostgreSQL
 │   └── test_api.py             # Bộ test tự động kiểm thử 100% các endpoint
 ├── frontend/                   # REFLEX FRONTEND (Python 3.12)
@@ -208,7 +209,10 @@ Hệ thống đã chuẩn bị sẵn các tài khoản phân quyền mẫu:
 Hệ thống tích hợp sẵn kịch bản kiểm thử toàn diện kiểm tra tính đúng đắn của toàn bộ logic nghiệp vụ (ROP, MCDM, Duyệt đề xuất, Seed Data, Định mức BOM):
 
 ```bash
-# Chạy bộ kiểm thử Pytest (Tuần 8 - 12: Workflow duyệt, AI Agent, Đơn mua E2E, RBAC)
+# Chạy kịch bản kiểm định & xuất báo cáo thực nghiệm AI - Dữ liệu (Tuần 8 - 12)
+python backend/chay_kiem_dinh_ai_tuan8_12.py
+
+# Chạy bộ kiểm thử Pytest (Tuần 8 - 12: Workflow duyệt, AI Agent, Đơn mua E2E, RBAC, AI & Data)
 cd backend && python -m pytest -v tests
 
 # Chạy kịch bản kiểm thử tích hợp toàn bộ API & AI (Tuần 1 - 12)

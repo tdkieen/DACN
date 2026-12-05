@@ -152,33 +152,31 @@ def step_item(s: rx.Var) -> rx.Component:
         rx.vstack(
             rx.center(
                 rx.text(s["buoc"].to_string(), font_size="12px", font_weight="700", color=rx.cond(s["is_write"], "#FFFFFF", t.PRIMARY)),
-                width="30px",
-                height="30px",
+                width="28px",
+                height="28px",
                 border_radius="999px",
                 background=rx.cond(s["is_write"], t.PRIMARY, t.PRIMARY_SOFT),
                 flex_shrink="0",
             ),
-            rx.box(width="2px", flex="1", min_height="18px", background=t.BORDER),
+            rx.box(width="2px", flex="1", min_height="14px", background=t.BORDER),
             spacing="0",
             align="center",
             align_self="stretch",
         ),
         rx.vstack(
             rx.hstack(
-                rx.text(s["title"], font_size="14px", font_weight="600", color=t.INK),
-                rx.code(s["tool"], font_size="11px", variant="soft"),
-                ui.pill(s["model"], tone="navy", border_radius="4px", font_size="10.5px", height="22px"),
+                rx.text(s["title"], font_size="13.5px", font_weight="600", color=t.INK),
+                ui.pill(s["model"], tone="navy", border_radius="4px", font_size="10.5px", height="21px"),
                 align="center",
                 gap="8px",
                 spacing="0",
                 wrap="wrap",
             ),
             rx.text(s["summary"], font_size="13px", color=t.TEXT, line_height="18px"),
-            rx.text("Tham số: " + s["params"].to(str), font_size="11.5px", color=t.SUBTLE, font_family="ui-monospace, monospace", word_break="break-all"),
             spacing="0",
-            gap="5px",
+            gap="4px",
             align_items="start",
-            padding_bottom="16px",
+            padding_bottom="12px",
             width="100%",
             min_width="0",
         ),
@@ -212,33 +210,13 @@ def result_card() -> rx.Component:
             width="100%",
             margin_top="16px",
         ),
-        rx.cond(
-            S.result_models.length() > 0,
-            rx.hstack(
-                rx.text("Kết hợp:", font_size="12px", color=t.MUTED),
-                rx.foreach(S.result_models, lambda m: ui.pill(m, tone="neutral", border_radius="4px", font_size="11px", height="22px")),
-                gap="6px",
-                spacing="0",
-                wrap="wrap",
-                align="center",
-                margin_top="14px",
-            ),
-            rx.fragment(),
-        ),
-        ui.divider(margin="18px 0"),
-        rx.text("Các bước gọi tool", font_size="15px", font_weight="600", color=t.INK, margin_bottom="12px"),
-        rx.cond(
-            S.result_steps.length() > 0,
-            rx.vstack(rx.foreach(S.result_steps, step_item), spacing="0", width="100%"),
-            rx.text("Agent không gọi tool nào trong lần chạy này.", font_size="13px", color=t.MUTED),
-        ),
         rx.box(
-            rx.text("Agent giải thích", font_size="12px", font_weight="600", color=t.PRIMARY),
+            rx.text("Danh sách nguyên liệu đề xuất", font_size="12px", font_weight="600", color=t.PRIMARY, margin_bottom="4px"),
             rx.markdown(r["answer"].to(str), font_size="13px", color=t.TEXT),
             background=t.PRIMARY_TINT,
             border_radius=t.RADIUS_SM,
             padding="12px 14px",
-            margin_top="4px",
+            margin_top="16px",
             width="100%",
         ),
         rx.cond(
@@ -250,12 +228,50 @@ def result_card() -> rx.Component:
                 width="100%",
                 align="center",
                 gap="10px",
-                margin_top="16px",
+                margin_top="14px",
                 padding="12px 14px",
                 border=f"1px solid {t.INFO_BORDER}",
                 background=t.INFO_SOFT,
                 border_radius=t.RADIUS_SM,
                 wrap="wrap",
+            ),
+            rx.fragment(),
+        ),
+        ui.divider(margin="16px 0 12px 0"),
+        rx.hstack(
+            rx.hstack(
+                rx.icon("workflow", size=15, color=t.MUTED),
+                rx.text(
+                    "Quá trình suy luận (" + r["n_steps"].to_string() + " bước gọi tool)",
+                    font_size="13.5px",
+                    font_weight="600",
+                    color=t.INK,
+                ),
+                align="center",
+                gap="8px",
+                spacing="0",
+            ),
+            rx.spacer(),
+            rx.cond(
+                S.show_tool_steps,
+                ui.secondary_button("Thu gọn", icon="chevron-up", on_click=S.toggle_tool_steps, height="32px", font_size="12px"),
+                ui.secondary_button("Xem chi tiết", icon="chevron-down", on_click=S.toggle_tool_steps, height="32px", font_size="12px"),
+            ),
+            width="100%",
+            align="center",
+            gap="10px",
+            wrap="wrap",
+        ),
+        rx.cond(
+            S.show_tool_steps,
+            rx.box(
+                rx.cond(
+                    S.result_steps.length() > 0,
+                    rx.vstack(rx.foreach(S.result_steps, step_item), spacing="0", width="100%"),
+                    rx.text("Agent không gọi tool nào trong lần chạy này.", font_size="13px", color=t.MUTED),
+                ),
+                margin_top="14px",
+                width="100%",
             ),
             rx.fragment(),
         ),
@@ -473,6 +489,60 @@ def logs_card() -> rx.Component:
     )
 
 
+def safety_summary_card() -> rx.Component:
+    """Thẻ tóm tắt gọn kiến trúc & nguyên tắc an toàn; chi tiết chỉ mở khi người dùng bấm xem."""
+    a = S.arch
+    return ui.card(
+        rx.hstack(
+            ui.eyebrow_pill("AN TOÀN & KIẾN TRÚC AI"),
+            mock_badge(S.arch_is_mock),
+            rx.spacer(),
+            width="100%",
+            align="center",
+            gap="8px",
+        ),
+        rx.hstack(
+            rx.box(
+                width="8px",
+                height="8px",
+                border_radius="999px",
+                background=rx.cond(a["has_key"].to(bool), "#12B76A", "#F79009"),
+                flex_shrink="0",
+            ),
+            rx.text(
+                rx.cond(
+                    a["has_key"].to(bool),
+                    "Gemini Cloud sẵn sàng (" + a["model_default"].to(str) + ")",
+                    "Chế độ điều phối cục bộ (không cần API key)",
+                ),
+                font_size="13px",
+                font_weight="600",
+                color=t.INK,
+            ),
+            align="center",
+            gap="8px",
+            spacing="0",
+            margin_top="12px",
+        ),
+        rx.vstack(
+            rx.text("• 3 tầng AI: Dự báo ML → ROP/MCDM → Gemini Agent", font_size="12.5px", color=t.TEXT),
+            rx.text("• 4 tool an toàn: đọc tồn kho, dự báo, báo giá, lập phiếu", font_size="12.5px", color=t.TEXT),
+            rx.text("✕ Không có tool tự đặt hàng, gửi đơn hay thanh toán", font_size="12.5px", font_weight="600", color=t.DANGER),
+            spacing="0",
+            gap="6px",
+            align_items="start",
+            margin_top="10px",
+            width="100%",
+        ),
+        rx.cond(
+            S.show_tech_arch,
+            ui.secondary_button("Thu gọn kiến trúc & 4 tool", icon="chevron-up", on_click=S.toggle_tech_arch, width="100%", height="34px", font_size="12.5px", margin_top="14px"),
+            ui.secondary_button("Xem chi tiết kiến trúc & 4 tool", icon="chevron-down", on_click=S.toggle_tech_arch, width="100%", height="34px", font_size="12.5px", margin_top="14px"),
+        ),
+        padding="16px 18px",
+    )
+
+
 def ai_agent_page() -> rx.Component:
     return layout(
         rx.vstack(
@@ -484,10 +554,20 @@ def ai_agent_page() -> rx.Component:
             rx.grid(
                 rx.vstack(request_card(), result_area(), spacing="0", gap="20px", width="100%", min_width="0"),
                 rx.vstack(
-                    rx.cond(S.arch_status == "ok", architecture_panel(), ui.card(ui.loading_state("Đang tải kiến trúc..."))),
-                    tools_card(),
+                    safety_summary_card(),
+                    rx.cond(
+                        S.show_tech_arch,
+                        rx.vstack(
+                            rx.cond(S.arch_status == "ok", architecture_panel(), ui.card(ui.loading_state("Đang tải kiến trúc..."))),
+                            tools_card(),
+                            spacing="0",
+                            gap="16px",
+                            width="100%",
+                        ),
+                        rx.fragment(),
+                    ),
                     spacing="0",
-                    gap="20px",
+                    gap="16px",
                     width="100%",
                 ),
                 grid_template_columns=rx.breakpoints(initial="1fr", lg="744fr 384fr"),

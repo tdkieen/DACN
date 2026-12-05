@@ -46,7 +46,8 @@ def _nap_file_env() -> None:
                     khoa, gia_tri = dong.split("=", 1)
                     khoa = khoa.strip()
                     gia_tri = gia_tri.strip().strip('"').strip("'")
-                    if khoa and (khoa not in os.environ or not os.environ.get(khoa)):
+                    # Tôn trọng biến môi trường đã đặt tường minh (kể cả chuỗi rỗng "" khi test/offline)
+                    if khoa and khoa not in os.environ:
                         os.environ[khoa] = gia_tri
 
 

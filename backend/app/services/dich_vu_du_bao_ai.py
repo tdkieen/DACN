@@ -1453,3 +1453,78 @@ def lay_lich_su_huan_luyen(db: Session, gioi_han: int = 20) -> List[LanChayMoHin
         .all()
     )
     return [LanChayMoHinhOut.model_validate(r) for r in rows]
+
+
+def kiem_tra_va_lam_moi_du_bao_ai(
+    db: Session,
+    tu_dong_huan_luyen_lai: bool = True,
+    so_ngay_toi_thieu: int = 7,
+) -> Dict[str, Any]:
+    """
+    Tuần 11: Kiểm tra độ tươi dữ liệu dự báo AI (`du_bao_nhu_cau`).
+    - Nếu toàn bộ nguyên liệu đang hoạt động đều có >= `so_ngay_toi_thieu` ngày dự báo từ hôm nay trở đi,
+      trả về trạng thái tươi ngay (không tốn thời gian huấn luyện lại).
+    - Nếu dữ liệu dự báo bị thiếu hoặc quá hạn, tự động huấn luyện lại mô hình ML (`chay_huan_luyen_va_du_bao_ai`)
+      khi `tu_dong_huan_luyen_lai=True` để Dashboard và công thức ROP không rơi về "Ước tính tạm".
+    """
+    today = date.today()
+    active_ids = [
+        row[0]
+        for row in db.query(Ingredient.ma_nguyen_lieu)
+        .filter(Ingredient.trang_thai == True)
+        .all()
+    ]
+    if not active_ids:
+        return {
+            "tong_nguyen_lieu": 0,
+            "so_nguyen_lieu_du_bao_tuoi": 0,
+            "can_lam_moi": False,
+            "da_lam_moi": False,
+            "ngay_du_bao_moi_nhat": None,
+        }
+
+    future_rows = (
+        db.query(DemandForecast.ma_nguyen_lieu, DemandForecast.ngay_du_bao)
+        .filter(
+            DemandForecast.ma_nguyen_lieu.in_(active_ids),
+            DemandForecast.ngay_du_bao >= today,
+        )
+        .all()
+    )
+    counts_by_ing: Dict[int, int] = defaultdict(int)
+    max_date: Optional[date] = None
+    for ma_nl, ngay_db in future_rows:
+        counts_by_ing[ma_nl] += 1
+        if max_date is None or (ngay_db and ngay_db > max_date):
+            max_date = ngay_db
+
+    so_tuoi = sum(1 for ing_id in active_ids if counts_by_ing.get(ing_id, 0) >= so_ngay_toi_thieu)
+    can_lam_moi = so_tuoi < len(active_ids)
+    da_lam_moi = False
+
+    if can_lam_moi and tu_dong_huan_luyen_lai:
+        chay_huan_luyen_va_du_bao_ai(db, chan_troi_du_bao=max(7, so_ngay_toi_thieu))
+        da_lam_moi = True
+        refreshed_rows = (
+            db.query(DemandForecast.ma_nguyen_lieu, DemandForecast.ngay_du_bao)
+            .filter(
+                DemandForecast.ma_nguyen_lieu.in_(active_ids),
+                DemandForecast.ngay_du_bao >= today,
+            )
+            .all()
+        )
+        counts_by_ing = defaultdict(int)
+        max_date = None
+        for ma_nl, ngay_db in refreshed_rows:
+            counts_by_ing[ma_nl] += 1
+            if max_date is None or (ngay_db and ngay_db > max_date):
+                max_date = ngay_db
+        so_tuoi = sum(1 for ing_id in active_ids if counts_by_ing.get(ing_id, 0) >= so_ngay_toi_thieu)
+
+    return {
+        "tong_nguyen_lieu": len(active_ids),
+        "so_nguyen_lieu_du_bao_tuoi": so_tuoi,
+        "can_lam_moi": so_tuoi < len(active_ids),
+        "da_lam_moi": da_lam_moi,
+        "ngay_du_bao_moi_nhat": max_date.isoformat() if max_date else None,
+    }

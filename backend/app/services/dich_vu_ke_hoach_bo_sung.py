@@ -41,7 +41,7 @@ from app.core.config import settings
 from app.models.forecast import DemandForecast, KetQuaDanhGiaMoHinh
 from app.models.ingredient import Ingredient
 from app.models.inventory import Batch
-from app.models.proposal import NhatKyAiAgent, ProposalDetail, PurchaseProposal
+from app.models.proposal import NhatKyAiAgent, ProposalDetail, PurchaseOrder, PurchaseProposal
 from app.models.supplier import Supplier, SupplierQuotation
 from app.schemas.bo_sung import (
     BuocGoiToolAgentOut,
@@ -57,7 +57,7 @@ from app.schemas.bo_sung import (
 )
 from app.schemas.proposal import PurchaseProposalOut
 from app.services.proposal_service import cleanup_empty_proposals, get_proposal_by_id
-from app.services.supplier_service import evaluate_suppliers_mcdm
+from app.services.supplier_service import MCDM_WEIGHT_PROFILES, evaluate_suppliers_mcdm
 
 DISCRETE_UNITS = {"chai", "hộp", "lon", "cái", "túi", "gói", "chiếc", "ly", "thùng"}
 
@@ -217,6 +217,77 @@ def _kiem_tra_lo_sap_het_han_fefo(db: Session, ingredient_id: int, don_vi_tinh: 
     if not risky_notes:
         return None
     return "Cảnh báo FEFO: " + "; ".join(risky_notes[:2])
+
+
+def _kiem_tra_don_dang_cho_va_phieu_cho_duyet(
+    db: Session,
+    ingredient_id: int,
+    don_vi_tinh: str,
+) -> Dict[str, Any]:
+    """
+    Tuần 8 & 10: Kiểm tra lượng hàng đang nằm trong phiếu CHO_DUYET/DA_SUA hoặc đơn mua hàng
+    DA_GUI_NCC/DANG_GIAO để AI Agent cảnh báo quản lý tránh đặt trùng đơn.
+    """
+    pending_details = (
+        db.query(ProposalDetail)
+        .join(PurchaseProposal, ProposalDetail.ma_phieu_de_xuat == PurchaseProposal.ma_phieu_de_xuat)
+        .filter(
+            ProposalDetail.ma_nguyen_lieu == ingredient_id,
+            PurchaseProposal.trang_thai.in_(["CHO_DUYET", "DA_SUA"]),
+            ProposalDetail.so_luong_de_xuat > 0,
+        )
+        .all()
+    )
+    so_luong_cho_duyet = round(sum(float(d.so_luong_de_xuat or 0.0) for d in pending_details), 2)
+
+    active_orders = (
+        db.query(PurchaseOrder)
+        .filter(PurchaseOrder.trang_thai.in_(["DA_GUI_NCC", "DANG_GIAO"]))
+        .all()
+    )
+    so_luong_dang_giao = 0.0
+    ma_don_dang_giao: List[str] = []
+    for o in active_orders:
+        if o.ma_phieu_de_xuat is None:
+            continue
+        order_lines = (
+            db.query(ProposalDetail)
+            .filter(
+                ProposalDetail.ma_phieu_de_xuat == o.ma_phieu_de_xuat,
+                ProposalDetail.ma_nha_cung_cap == o.ma_nha_cung_cap,
+                ProposalDetail.ma_nguyen_lieu == ingredient_id,
+                ProposalDetail.so_luong_de_xuat > 0,
+            )
+            .all()
+        )
+        if order_lines:
+            so_luong_dang_giao += sum(float(d.so_luong_de_xuat or 0.0) for d in order_lines)
+            ma_don_dang_giao.append(f"DMH-{o.ma_don_mua:04d}")
+    so_luong_dang_giao = round(so_luong_dang_giao, 2)
+
+    notes: List[str] = []
+    if so_luong_cho_duyet > 0:
+        notes.append(f"đang có {_vn(so_luong_cho_duyet)} {don_vi_tinh} chờ duyệt")
+    if so_luong_dang_giao > 0:
+        notes.append(
+            f"đang giao {_vn(so_luong_dang_giao)} {don_vi_tinh} ({', '.join(ma_don_dang_giao[:2])})"
+        )
+
+    return {
+        "so_luong_dang_cho_duyet": so_luong_cho_duyet,
+        "so_luong_dang_giao_ncc": so_luong_dang_giao,
+        "canh_bao_trung_don": ("Lưu ý đơn đang xử lý: " + "; ".join(notes)) if notes else None,
+    }
+
+
+def _phat_hien_chien_luoc_mcdm(yeu_cau_text: str) -> str:
+    """Phát hiện chiến lược chấm điểm MCDM từ yêu cầu tự nhiên của quản lý (khớp 4 preset Frontend)."""
+    txt = (yeu_cau_text or "").lower()
+    if any(kw in txt for kw in ("giao nhanh", "giao ngắn", "thời gian giao ngắn", "giao gấp", "khẩn cấp", "cuối tuần bán chạy")):
+        return "UU_TIEN_GIAO_NHANH"
+    if any(kw in txt for kw in ("giá rẻ", "tiết kiệm", "tối ưu chi phí", "đơn giá thấp")):
+        return "UU_TIEN_GIA"
+    return "CAN_BANG"
 
 
 def _tao_ly_do_chon_ncc(
@@ -654,7 +725,7 @@ def tool_lay_danh_sach_canh_bao_ton_kho(
     chi_lay_can_dat: bool = True,
     ma_nguyen_lieu_loc: Optional[int] = None,
 ) -> Dict[str, Any]:
-    """Tool 1: Lấy danh sách nguyên liệu chạm ngưỡng ROP và cảnh báo lô hàng FEFO."""
+    """Tool 1: Lấy danh sách nguyên liệu chạm ngưỡng ROP, cảnh báo lô FEFO và kiểm tra đơn đang giao/chờ duyệt."""
     ke_hoach = xay_dung_ke_hoach_bo_sung(db, chi_lay_can_dat=chi_lay_can_dat)
     if ma_nguyen_lieu_loc is not None:
         ke_hoach = [x for x in ke_hoach if x.ma_nguyen_lieu == int(ma_nguyen_lieu_loc)]
@@ -664,6 +735,7 @@ def tool_lay_danh_sach_canh_bao_ton_kho(
 
     danh_sach = []
     for item in ke_hoach:
+        trung_don = _kiem_tra_don_dang_cho_va_phieu_cho_duyet(db, item.ma_nguyen_lieu, item.don_vi_tinh)
         danh_sach.append(
             {
                 "ma_nguyen_lieu": item.ma_nguyen_lieu,
@@ -676,6 +748,9 @@ def tool_lay_danh_sach_canh_bao_ton_kho(
                 "so_luong_can_dat_du_kien": item.so_luong_can_dat,
                 "can_dat_hang": item.can_dat_hang,
                 "canh_bao_lo_sap_het_han": item.canh_bao_lo_sap_het_han,
+                "so_luong_dang_cho_duyet": trung_don["so_luong_dang_cho_duyet"],
+                "so_luong_dang_giao_ncc": trung_don["so_luong_dang_giao_ncc"],
+                "canh_bao_trung_don": trung_don["canh_bao_trung_don"],
             }
         )
     return {
@@ -738,13 +813,22 @@ def tool_lay_du_bao_nhu_cau(db: Session, ma_nguyen_lieu: int) -> Dict[str, Any]:
     }
 
 
-def tool_lay_bao_gia_nha_cung_cap(db: Session, ma_nguyen_lieu: int) -> Dict[str, Any]:
-    """Tool 3: Chấm điểm và xếp hạng Nhà cung cấp bằng thuật toán MCDM."""
+def tool_lay_bao_gia_nha_cung_cap(
+    db: Session,
+    ma_nguyen_lieu: int,
+    che_do_mcdm: str = "CAN_BANG",
+) -> Dict[str, Any]:
+    """Tool 3: Chấm điểm và xếp hạng Nhà cung cấp bằng thuật toán MCDM (hỗ trợ chế độ trọng số)."""
     ing = db.query(Ingredient).filter(Ingredient.ma_nguyen_lieu == int(ma_nguyen_lieu)).first()
     if not ing:
         return {"loi": f"Không tìm thấy nguyên liệu #{ma_nguyen_lieu}"}
 
-    mcdm_res = evaluate_suppliers_mcdm(db, ing.ma_nguyen_lieu)
+    profile_key = che_do_mcdm if che_do_mcdm in MCDM_WEIGHT_PROFILES else "CAN_BANG"
+    mcdm_res = evaluate_suppliers_mcdm(
+        db,
+        ing.ma_nguyen_lieu,
+        weights=MCDM_WEIGHT_PROFILES[profile_key],
+    )
     danh_sach = []
     for s in mcdm_res.danh_sach_so_sanh:
         danh_sach.append(
@@ -765,6 +849,8 @@ def tool_lay_bao_gia_nha_cung_cap(db: Session, ma_nguyen_lieu: int) -> Dict[str,
         "ma_nguyen_lieu": ing.ma_nguyen_lieu,
         "ten_nguyen_lieu": ing.ten_nguyen_lieu,
         "don_vi_tinh": ing.don_vi_tinh,
+        "chien_luoc_mcdm": profile_key,
+        "trong_so_mcdm": MCDM_WEIGHT_PROFILES[profile_key],
         "nha_cung_cap_toi_uu": danh_sach[0] if danh_sach else None,
         "bang_xep_hang_mcdm": danh_sach,
     }
@@ -778,7 +864,10 @@ def tool_tao_phieu_de_xuat_mua(
 ) -> Dict[str, Any]:
     """
     Tool 4: Ghi nhận Phiếu đề xuất mua hàng ở trạng thái `CHO_DUYET` (Human-in-the-loop).
-    Tuyệt đối không tự đặt hàng hay thanh toán.
+    Guardrails chống ảo giác số học:
+    - Tuyệt đối không tự đặt hàng hay thanh toán.
+    - Đơn giá và tổng tiền luôn do code Python lấy từ báo giá CSDL và tự tính.
+    - Lọc trùng `ma_nguyen_lieu`, chặn số lượng âm/NaN và rollback nếu không có dòng hợp lệ.
     """
     cleanup_empty_proposals(db)
     if not danh_sach_mat_hang:
@@ -797,9 +886,15 @@ def tool_tao_phieu_de_xuat_mua(
 
     tong_tien = 0.0
     so_dong = 0
+    seen_ingredients = set()
 
     for item in danh_sach_mat_hang:
-        ma_nl = int(item.get("ma_nguyen_lieu") or 0)
+        try:
+            ma_nl = int(item.get("ma_nguyen_lieu") or 0)
+        except (TypeError, ValueError):
+            continue
+        if ma_nl <= 0 or ma_nl in seen_ingredients:
+            continue
         ing = db.query(Ingredient).filter(Ingredient.ma_nguyen_lieu == ma_nl).first()
         if not ing:
             continue
@@ -808,7 +903,11 @@ def tool_tao_phieu_de_xuat_mua(
         mcdm_res = evaluate_suppliers_mcdm(db, ing.ma_nguyen_lieu)
         best_sup = mcdm_res.nha_cung_cap_toi_uu
 
-        ma_ncc = int(item.get("ma_nha_cung_cap") or (best_sup.ma_nha_cung_cap if best_sup else 1))
+        try:
+            ma_ncc = int(item.get("ma_nha_cung_cap") or (best_sup.ma_nha_cung_cap if best_sup else 1))
+        except (TypeError, ValueError):
+            ma_ncc = best_sup.ma_nha_cung_cap if best_sup else 1
+
         quotation = (
             db.query(SupplierQuotation)
             .filter(
@@ -832,8 +931,17 @@ def tool_tao_phieu_de_xuat_mua(
             don_gia = 50000.0
             moq = 1.0
 
-        luong_tho = float(item.get("so_luong_de_xuat") or moq)
+        raw_val = item.get("so_luong_de_xuat")
+        try:
+            luong_tho = float(raw_val) if raw_val is not None else moq
+        except (TypeError, ValueError):
+            luong_tho = moq
+        if not math.isfinite(luong_tho) or luong_tho <= 0:
+            continue
+
         so_luong_chuan, _ = _lam_tron_luong_dat_theo_moq_va_don_vi(luong_tho, moq, ing.don_vi_tinh)
+        if so_luong_chuan <= 0:
+            continue
         thanh_tien = round(so_luong_chuan * don_gia, 2)
         tong_tien += thanh_tien
 
@@ -847,7 +955,12 @@ def tool_tao_phieu_de_xuat_mua(
             ly_do_de_xuat=str(item.get("ly_do_de_xuat") or "Đề xuất bởi Hybrid Multi-Model AI Agent."),
         )
         db.add(detail)
+        seen_ingredients.add(ma_nl)
         so_dong += 1
+
+    if so_dong == 0 or tong_tien <= 0:
+        db.rollback()
+        return {"loi": "Không có mặt hàng hợp lệ nào (số lượng > 0 và mã nguyên liệu tồn tại) để lập phiếu đề xuất."}
 
     proposal.tong_tien_du_kien = round(tong_tien, 2)
     db.commit()
@@ -869,13 +982,14 @@ def tool_tao_phieu_de_xuat_mua(
 SYSTEM_INSTRUCTION_AGENT = (
     "Bạn là AI Procurement Agent của hệ thống Quản lý Tồn kho Quán Cà Phê (Kiến trúc Hybrid Multi-Model AI). "
     "Quy tắc bắt buộc:\n"
-    "1. KHÔNG tự tính nhẩm số liệu dự báo hay điểm nhà cung cấp. Bắt buộc gọi các công cụ (tools) được cấp:\n"
-    "   - `lay_danh_sach_canh_bao_ton_kho`: kiểm tra các nguyên liệu có Tồn <= ROP và cảnh báo lô hết hạn FEFO.\n"
-    "   - `lay_du_bao_nhu_cau`: lấy dự báo 7 ngày từ mô hình ML (Ensemble_HW_Ridge / HoltWinters_Seasonal / Fourier_Ridge_ML).\n"
-    "   - `lay_bao_gia_nha_cung_cap`: lấy bảng xếp hạng MCDM của các nhà cung cấp.\n"
+    "1. KHÔNG tự tính nhẩm số liệu dự báo, đơn giá, tổng tiền hay điểm nhà cung cấp. Bắt buộc gọi các công cụ (tools) được cấp:\n"
+    "   - `lay_danh_sach_canh_bao_ton_kho`: kiểm tra nguyên liệu chạm ngưỡng ROP, lô hàng sắp hết hạn FEFO và lượng hàng đang chờ duyệt / đang giao NCC.\n"
+    "   - `lay_du_bao_nhu_cau`: lấy dự báo 7 ngày từ mô hình ML (Ensemble_HW_Ridge / HoltWinters_Seasonal / Fourier_Ridge_ML) kèm khoảng tin cậy 95%.\n"
+    "   - `lay_bao_gia_nha_cung_cap`: lấy bảng xếp hạng MCDM của các nhà cung cấp theo chiến lược trọng số.\n"
     "   - `tao_phieu_de_xuat_mua`: tạo phiếu đề xuất ở trạng thái CHO_DUYET kèm lý do giải thích chi tiết từng dòng.\n"
-    "2. Quản lý cửa hàng giữ quyền phê duyệt cuối cùng (Human-in-the-loop). Tuyệt đối không tự đặt hàng.\n"
-    "3. Trình bày báo cáo tổng hợp bằng Tiếng Việt rõ ràng, dẫn chứng đúng con số từ Tool."
+    "2. Quản lý cửa hàng giữ quyền phê duyệt cuối cùng (Human-in-the-loop). Tuyệt đối không tự đặt hàng hay thanh toán.\n"
+    "3. Cảnh báo rõ nếu nguyên liệu có lô sắp hết hạn FEFO hoặc đã có đơn đang giao/chờ duyệt để tránh đặt trùng.\n"
+    "4. Trình bày ngắn gọn bằng Tiếng Việt dạng danh sách từng nguyên liệu (tồn kho vs ROP, dự báo 7 ngày, số lượng đặt, NCC, thành tiền, lưu ý FEFO/trùng đơn); KHÔNG viết đoạn mở đầu giới thiệu kiến trúc dài dòng."
 )
 
 
@@ -886,19 +1000,26 @@ def _thuc_thi_mot_tool(
     cho_phep_tao_phieu: bool,
     mo_hinh_llm: str,
     created_proposal_holder: Dict[str, Any],
+    ma_nguyen_lieu_loc: Optional[int] = None,
+    che_do_mcdm: str = "CAN_BANG",
 ) -> Tuple[Dict[str, Any], str, str]:
     """Thực thi 1 tool do AI Agent gọi và trả về (ket_qua_dict, mo_hinh_con_su_dung, tom_tat)."""
     if ten_tool == "lay_danh_sach_canh_bao_ton_kho":
         chi_lay = bool(tham_so.get("chi_lay_can_dat", True))
-        res = tool_lay_danh_sach_canh_bao_ton_kho(db, chi_lay_can_dat=chi_lay)
+        res = tool_lay_danh_sach_canh_bao_ton_kho(
+            db,
+            chi_lay_can_dat=chi_lay,
+            ma_nguyen_lieu_loc=ma_nguyen_lieu_loc,
+        )
+        can_dat_cnt = sum(1 for x in res["danh_sach_nguyen_lieu"] if x.get("can_dat_hang"))
         return (
             res,
             "Dynamic ROP & Safety Stock Engine + FEFO Checker",
-            f"Phát hiện {res['so_luong_canh_bao']} nguyên liệu chạm ngưỡng ROP cần bổ sung.",
+            f"Quét kho xong: {res['so_luong_canh_bao']} nguyên liệu trong phạm vi ({can_dat_cnt} mặt hàng chạm ngưỡng ROP).",
         )
 
     if ten_tool == "lay_du_bao_nhu_cau":
-        ma_nl = int(tham_so.get("ma_nguyen_lieu") or 1)
+        ma_nl = int(tham_so.get("ma_nguyen_lieu") or ma_nguyen_lieu_loc or 1)
         res = tool_lay_du_bao_nhu_cau(db, ma_nguyen_lieu=ma_nl)
         mo_hinh_ml = res.get("mo_hinh_ml_duoc_chon", "Ensemble_HW_Ridge")
         tong_7n = res.get("tong_nhu_cau_du_bao_7_ngay", 0)
@@ -910,12 +1031,12 @@ def _thuc_thi_mot_tool(
         )
 
     if ten_tool == "lay_bao_gia_nha_cung_cap":
-        ma_nl = int(tham_so.get("ma_nguyen_lieu") or 1)
-        res = tool_lay_bao_gia_nha_cung_cap(db, ma_nguyen_lieu=ma_nl)
+        ma_nl = int(tham_so.get("ma_nguyen_lieu") or ma_nguyen_lieu_loc or 1)
+        res = tool_lay_bao_gia_nha_cung_cap(db, ma_nguyen_lieu=ma_nl, che_do_mcdm=che_do_mcdm)
         opt = res.get("nha_cung_cap_toi_uu") or {}
         return (
             res,
-            "MCDM Multi-Criteria Supplier Scoring",
+            f"MCDM Multi-Criteria Supplier Scoring ({res.get('chien_luoc_mcdm', 'CAN_BANG')})",
             (
                 f"Xếp hạng {len(res.get('bang_xep_hang_mcdm', []))} NCC cho NL #{ma_nl}: "
                 f"Tối ưu là '{opt.get('ten_nha_cung_cap', 'N/A')}' (MCDM {opt.get('diem_tong_hop_mcdm', 0)}/100)."
@@ -941,10 +1062,15 @@ def _thuc_thi_mot_tool(
             created_proposal_holder["proposal_id"] = res["ma_phieu_de_xuat"]
             created_proposal_holder["tong_tien"] = res.get("tong_tien_du_kien", 0.0)
             created_proposal_holder["so_mat_hang"] = res.get("so_mat_hang", 0)
+            return (
+                res,
+                "Proposal Generator (CHO_DUYET Guardrail)",
+                f"Đã tạo Phiếu đề xuất #{res.get('ma_phieu_de_xuat')} (CHO_DUYET) với {res.get('so_mat_hang', 0)} mặt hàng.",
+            )
         return (
             res,
             "Proposal Generator (CHO_DUYET Guardrail)",
-            f"Đã tạo Phiếu đề xuất #{res.get('ma_phieu_de_xuat')} (CHO_DUYET) với {res.get('so_mat_hang', 0)} mặt hàng.",
+            f"Không tạo phiếu do kiểm tra đầu vào: {res.get('loi', 'Dữ liệu mặt hàng không hợp lệ')}",
         )
 
     return ({"loi": f"Tool không hợp lệ: {ten_tool}"}, "Unknown", f"Tool {ten_tool} không tồn tại.")
@@ -955,6 +1081,8 @@ def _goi_gemini_cloud_function_calling(
     yeu_cau_text: str,
     mo_hinh_llm: str,
     cho_phep_tao_phieu: bool,
+    ma_nguyen_lieu_loc: Optional[int] = None,
+    che_do_mcdm: str = "CAN_BANG",
 ) -> Optional[Tuple[List[BuocGoiToolAgentOut], Dict[str, Any], str]]:
     """
     Kết nối Google Gemini Interactions API (`google-genai` SDK hoặc REST v1beta/interactions)
@@ -989,8 +1117,8 @@ def _goi_gemini_cloud_function_calling(
             timeout=6.0,
         )
 
-        for _ in range(3):
-            steps = getattr(interaction, "steps", None) or []
+        for _ in range(6):
+            steps = getattr(interaction, "steps", None) or getattr(interaction, "outputs", None) or []
             fc_steps = [s for s in steps if getattr(s, "type", "") == "function_call"]
             if not fc_steps:
                 break
@@ -1013,6 +1141,8 @@ def _goi_gemini_cloud_function_calling(
                     cho_phep_tao_phieu=cho_phep_tao_phieu,
                     mo_hinh_llm=mo_hinh_llm,
                     created_proposal_holder=created_holder,
+                    ma_nguyen_lieu_loc=ma_nguyen_lieu_loc,
+                    che_do_mcdm=che_do_mcdm,
                 )
                 tool_logs.append(
                     BuocGoiToolAgentOut(
@@ -1066,13 +1196,13 @@ def _goi_gemini_cloud_function_calling(
             "input": yeu_cau_text,
             "tools": TOOL_DECLARATIONS,
         }
-        resp = requests.post(url, headers=headers, json=payload, timeout=20)
+        resp = requests.post(url, headers=headers, json=payload, timeout=15)
         if resp.status_code != 200:
             return None
         data = resp.json()
 
         for _ in range(6):
-            steps = data.get("steps") or []
+            steps = data.get("steps") or data.get("outputs") or []
             fc_steps = [s for s in steps if s.get("type") == "function_call"]
             if not fc_steps:
                 break
@@ -1089,6 +1219,8 @@ def _goi_gemini_cloud_function_calling(
                     cho_phep_tao_phieu=cho_phep_tao_phieu,
                     mo_hinh_llm=mo_hinh_llm,
                     created_proposal_holder=created_holder,
+                    ma_nguyen_lieu_loc=ma_nguyen_lieu_loc,
+                    che_do_mcdm=che_do_mcdm,
                 )
                 tool_logs.append(
                     BuocGoiToolAgentOut(
@@ -1115,17 +1247,19 @@ def _goi_gemini_cloud_function_calling(
                 "tools": TOOL_DECLARATIONS,
                 "previous_interaction_id": data.get("id"),
             }
-            resp = requests.post(url, headers=headers, json=next_payload, timeout=20)
+            resp = requests.post(url, headers=headers, json=next_payload, timeout=15)
             if resp.status_code != 200:
                 break
             data = resp.json()
 
         text_parts = []
-        for s in data.get("steps") or []:
+        for s in data.get("steps") or data.get("outputs") or []:
             if s.get("type") == "model_output":
                 for c in s.get("content") or []:
                     if c.get("type") == "text" and c.get("text"):
                         text_parts.append(c["text"])
+            elif s.get("type") == "text" and s.get("text"):
+                text_parts.append(s["text"])
         final_text = "\n".join(text_parts).strip()
         if tool_logs:
             if not final_text:
@@ -1161,16 +1295,27 @@ def chay_ai_procurement_agent(
         if yeu_cau.su_dung_mo_hinh_suy_luan_sau
         else settings.GEMINI_AGENT_MODEL
     )
+    che_do_mcdm = _phat_hien_chien_luoc_mcdm(yeu_cau.yeu_cau)
+    ten_chien_luoc_mcdm = {
+        "CAN_BANG": "Cân bằng (40% Giá · 30% Giao hàng · 15% Chất lượng · 15% Uy tín)",
+        "UU_TIEN_GIAO_NHANH": "Ưu tiên giao nhanh (20% Giá · 55% Giao hàng · 15% Chất lượng · 10% Uy tín)",
+        "UU_TIEN_GIA": "Ưu tiên tối ưu giá (60% Giá · 15% Giao hàng · 15% Chất lượng · 10% Uy tín)",
+    }[che_do_mcdm]
 
     # Thử gọi Gemini Cloud Function Calling nếu người dùng đã cấu hình GEMINI_API_KEY
     yeu_cau_cho_llm = yeu_cau.yeu_cau
     if yeu_cau.ma_nguyen_lieu is not None:
-        yeu_cau_cho_llm = f"{yeu_cau.yeu_cau} (Phạm vi ưu tiên: chỉ phân tích nguyên liệu ma_nguyen_lieu={int(yeu_cau.ma_nguyen_lieu)})."
+        yeu_cau_cho_llm = f"{yeu_cau_cho_llm} (Phạm vi ưu tiên: chỉ phân tích nguyên liệu ma_nguyen_lieu={int(yeu_cau.ma_nguyen_lieu)})."
+    if che_do_mcdm != "CAN_BANG":
+        yeu_cau_cho_llm = f"{yeu_cau_cho_llm} (Chiến lược MCDM đang áp dụng: {ten_chien_luoc_mcdm})."
+
     cloud_res = _goi_gemini_cloud_function_calling(
         db=db,
         yeu_cau_text=yeu_cau_cho_llm,
         mo_hinh_llm=mo_hinh_llm,
         cho_phep_tao_phieu=yeu_cau.tao_phieu_de_xuat,
+        ma_nguyen_lieu_loc=yeu_cau.ma_nguyen_lieu,
+        che_do_mcdm=che_do_mcdm,
     )
 
     if cloud_res is not None:
@@ -1180,15 +1325,19 @@ def chay_ai_procurement_agent(
             kh_can_dat = xay_dung_ke_hoach_bo_sung(db, chi_lay_can_dat=True)
             if yeu_cau.ma_nguyen_lieu is not None:
                 kh_can_dat = [x for x in kh_can_dat if x.ma_nguyen_lieu == int(yeu_cau.ma_nguyen_lieu)]
-            ds_hang_cloud = [
-                {
-                    "ma_nguyen_lieu": x.ma_nguyen_lieu,
-                    "ma_nha_cung_cap": x.nha_cung_cap_chon.ma_nha_cung_cap if x.nha_cung_cap_chon else 1,
-                    "so_luong_de_xuat": x.so_luong_can_dat,
-                    "ly_do_de_xuat": x.ly_do_chon_ncc,
-                }
-                for x in kh_can_dat
-            ]
+            ds_hang_cloud = []
+            for x in kh_can_dat:
+                mcdm_opt = evaluate_suppliers_mcdm(
+                    db, x.ma_nguyen_lieu, weights=MCDM_WEIGHT_PROFILES[che_do_mcdm]
+                ).nha_cung_cap_toi_uu
+                ds_hang_cloud.append(
+                    {
+                        "ma_nguyen_lieu": x.ma_nguyen_lieu,
+                        "ma_nha_cung_cap": mcdm_opt.ma_nha_cung_cap if mcdm_opt else (x.nha_cung_cap_chon.ma_nha_cung_cap if x.nha_cung_cap_chon else 1),
+                        "so_luong_de_xuat": x.so_luong_can_dat,
+                        "ly_do_de_xuat": x.ly_do_chon_ncc,
+                    }
+                )
             if ds_hang_cloud:
                 res_phieu = tool_tao_phieu_de_xuat_mua(
                     db=db,
@@ -1196,18 +1345,19 @@ def chay_ai_procurement_agent(
                     danh_sach_mat_hang=ds_hang_cloud,
                     nguoi_tao_label=f"Gemini Cloud ({mo_hinh_llm})"[:50],
                 )
-                created_holder["proposal_id"] = res_phieu.get("ma_phieu_de_xuat")
-                created_holder["tong_tien"] = res_phieu.get("tong_tien_du_kien", 0.0)
-                created_holder["so_mat_hang"] = res_phieu.get("so_mat_hang", 0)
-                tool_logs.append(
-                    BuocGoiToolAgentOut(
-                        buoc=len(tool_logs) + 1,
-                        ten_tool="tao_phieu_de_xuat_mua",
-                        mo_hinh_con="Proposal Generator (CHO_DUYET Guardrail)",
-                        tham_so={"so_mat_hang": len(ds_hang_cloud), "trang_thai": "CHO_DUYET"},
-                        tom_tat_ket_qua=f"Đã tạo Phiếu đề xuất #{created_holder['proposal_id']} (CHO_DUYET).",
+                if "ma_phieu_de_xuat" in res_phieu:
+                    created_holder["proposal_id"] = res_phieu.get("ma_phieu_de_xuat")
+                    created_holder["tong_tien"] = res_phieu.get("tong_tien_du_kien", 0.0)
+                    created_holder["so_mat_hang"] = res_phieu.get("so_mat_hang", 0)
+                    tool_logs.append(
+                        BuocGoiToolAgentOut(
+                            buoc=len(tool_logs) + 1,
+                            ten_tool="tao_phieu_de_xuat_mua",
+                            mo_hinh_con="Proposal Generator (CHO_DUYET Guardrail)",
+                            tham_so={"so_mat_hang": len(ds_hang_cloud), "trang_thai": "CHO_DUYET"},
+                            tom_tat_ket_qua=f"Đã tạo Phiếu đề xuất #{created_holder['proposal_id']} (CHO_DUYET).",
+                        )
                     )
-                )
         che_do = "GEMINI_CLOUD_FUNCTION_CALLING"
         da_ket_noi_cloud = True
         cac_mo_hinh = [
@@ -1215,7 +1365,7 @@ def chay_ai_procurement_agent(
             "HoltWinters_Seasonal (Time-Series ML)",
             "Fourier_Ridge_ML (L2 Ridge Regression)",
             "Dynamic ROP & Safety Stock Engine",
-            "MCDM Multi-Criteria Supplier Scoring",
+            f"MCDM Multi-Criteria Supplier Scoring ({che_do_mcdm})",
             f"Google Gemini Function Calling ({mo_hinh_llm})",
         ]
     else:
@@ -1241,12 +1391,12 @@ def chay_ai_procurement_agent(
         if not ds_canh_bao:
             all_kh = xay_dung_ke_hoach_bo_sung(db, chi_lay_can_dat=False)
             if yeu_cau.ma_nguyen_lieu is not None:
-                target_kh = [x for x in all_kh if x.ma_nguyen_lieu == int(yeu_cau.ma_nguyen_lieu)]
-                candidates = target_kh
+                candidates = [x for x in all_kh if x.ma_nguyen_lieu == int(yeu_cau.ma_nguyen_lieu)]
             else:
                 all_kh.sort(key=lambda x: x.ton_kho_hien_tai / max(x.diem_dat_hang_lai_rop, 1.0))
                 candidates = all_kh[:2]
             for item in candidates:
+                trung_don = _kiem_tra_don_dang_cho_va_phieu_cho_duyet(db, item.ma_nguyen_lieu, item.don_vi_tinh)
                 ds_canh_bao.append(
                     {
                         "ma_nguyen_lieu": item.ma_nguyen_lieu,
@@ -1259,8 +1409,27 @@ def chay_ai_procurement_agent(
                         "so_luong_can_dat_du_kien": max(item.so_luong_can_dat, item.muc_ton_an_toan),
                         "can_dat_hang": item.can_dat_hang,
                         "canh_bao_lo_sap_het_han": item.canh_bao_lo_sap_het_han,
+                        "so_luong_dang_cho_duyet": trung_don["so_luong_dang_cho_duyet"],
+                        "so_luong_dang_giao_ncc": trung_don["so_luong_dang_giao_ncc"],
+                        "canh_bao_trung_don": trung_don["canh_bao_trung_don"],
                     }
                 )
+
+        so_duoi_rop = sum(1 for x in ds_canh_bao if x.get("can_dat_hang"))
+        def _fmt_rop_cmp(x: Dict[str, Any]) -> str:
+            dau = "≤" if x.get("can_dat_hang") else ">"
+            return f"{x['ten_nguyen_lieu']} (Tồn {_vn(x['ton_kho_hien_tai'])} {dau} ROP {_vn(x['diem_dat_hang_lai_rop'])})"
+
+        if so_duoi_rop > 0:
+            tom_tat_buoc_1 = (
+                f"Quét kho hoàn tất, phát hiện {so_duoi_rop} mặt hàng chạm ngưỡng ROP cần bổ sung: "
+                + ", ".join(_fmt_rop_cmp(x) for x in ds_canh_bao)
+            )
+        else:
+            tom_tat_buoc_1 = (
+                f"Quét kho hoàn tất: không có mặt hàng dưới ROP trong phạm vi chọn; phân tích dự phòng {len(ds_canh_bao)} mặt hàng: "
+                + ", ".join(_fmt_rop_cmp(x) for x in ds_canh_bao)
+            )
 
         tool_logs.append(
             BuocGoiToolAgentOut(
@@ -1268,14 +1437,11 @@ def chay_ai_procurement_agent(
                 ten_tool="lay_danh_sach_canh_bao_ton_kho",
                 mo_hinh_con="Dynamic ROP & Safety Stock Engine + FEFO Checker",
                 tham_so={"chi_lay_can_dat": True, "ma_nguyen_lieu": yeu_cau.ma_nguyen_lieu},
-                tom_tat_ket_qua=(
-                    f"Quét 15 nguyên liệu, phát hiện {len(ds_canh_bao)} mặt hàng chạm ngưỡng ROP cần bổ sung: "
-                    + ", ".join(f"{x['ten_nguyen_lieu']} (Tồn {_vn(x['ton_kho_hien_tai'])} ≤ ROP {_vn(x['diem_dat_hang_lai_rop'])})" for x in ds_canh_bao)
-                ),
+                tom_tat_ket_qua=tom_tat_buoc_1,
             )
         )
 
-        # Bước 2 & 3: Với từng nguyên liệu dưới ROP, gọi Tool `lay_du_bao_nhu_cau` và `lay_bao_gia_nha_cung_cap`
+        # Bước 2 & 3: Với từng nguyên liệu trong danh sách, gọi Tool `lay_du_bao_nhu_cau` và `lay_bao_gia_nha_cung_cap`
         danh_sach_mat_hang_de_xuat = []
         cac_mo_hinh_ml_da_dung = set()
         dong_phan_tich = []
@@ -1284,6 +1450,7 @@ def chay_ai_procurement_agent(
             ma_nl = int(item_cb["ma_nguyen_lieu"])
             ten_nl = item_cb["ten_nguyen_lieu"]
             don_vi = item_cb["don_vi_tinh"]
+            la_duoi_rop = bool(item_cb.get("can_dat_hang"))
 
             # Tool 2: Dự báo ML 7 ngày
             buoc += 1
@@ -1307,9 +1474,9 @@ def chay_ai_procurement_agent(
                 )
             )
 
-            # Tool 3: So sánh Nhà cung cấp bằng MCDM
+            # Tool 3: So sánh Nhà cung cấp bằng MCDM theo chiến lược phát hiện từ yêu cầu
             buoc += 1
-            ncc_res = tool_lay_bao_gia_nha_cung_cap(db, ma_nguyen_lieu=ma_nl)
+            ncc_res = tool_lay_bao_gia_nha_cung_cap(db, ma_nguyen_lieu=ma_nl, che_do_mcdm=che_do_mcdm)
             opt_ncc = ncc_res.get("nha_cung_cap_toi_uu") or {}
             bang_mcdm = ncc_res.get("bang_xep_hang_mcdm") or []
 
@@ -1324,10 +1491,10 @@ def chay_ai_procurement_agent(
                 BuocGoiToolAgentOut(
                     buoc=buoc,
                     ten_tool="lay_bao_gia_nha_cung_cap",
-                    mo_hinh_con="MCDM Multi-Criteria Supplier Scoring",
-                    tham_so={"ma_nguyen_lieu": ma_nl},
+                    mo_hinh_con=f"MCDM Multi-Criteria Supplier Scoring ({che_do_mcdm})",
+                    tham_so={"ma_nguyen_lieu": ma_nl, "chien_luoc_mcdm": che_do_mcdm},
                     tom_tat_ket_qua=(
-                        f"{ten_nl}: Xếp hạng {len(bang_mcdm)} NCC -> Chọn '{ten_ncc}' "
+                        f"{ten_nl}: Xếp hạng {len(bang_mcdm)} NCC ({che_do_mcdm}) -> Chọn '{ten_ncc}' "
                         f"(Điểm MCDM {_vn(diem_mcdm, 1)}/100, giá {_money(don_gia)}/{don_vi}, "
                         f"giao {lead_time} ngày, MOQ {_vn(moq)} {don_vi})."
                     ),
@@ -1353,16 +1520,31 @@ def chay_ai_procurement_agent(
                     )
 
             fefo_note = f" [{item_cb['canh_bao_lo_sap_het_han']}]." if item_cb.get("canh_bao_lo_sap_het_han") else ""
+            trung_don_note = f" [{item_cb['canh_bao_trung_don']}]." if item_cb.get("canh_bao_trung_don") else ""
             moq_note = f" (đã chuẩn hóa theo MOQ {_vn(moq)} {don_vi})" if da_moq else f" (MOQ {_vn(moq)} {don_vi})"
 
+            if la_duoi_rop:
+                mo_ta_ton = (
+                    f"Tồn kho còn {_vn(item_cb['ton_kho_hien_tai'])} {don_vi} ≤ ROP {_vn(item_cb['diem_dat_hang_lai_rop'])} {don_vi} "
+                    f"(Safety Stock {_vn(item_cb['muc_ton_an_toan'])} {don_vi})."
+                )
+                dau_so_sanh = "≤"
+                hanh_dong_tom_tat = f"Đặt {_vn(so_luong_dat)} {don_vi}"
+            else:
+                mo_ta_ton = (
+                    f"Tồn kho hiện tại {_vn(item_cb['ton_kho_hien_tai'])} {don_vi} > ROP {_vn(item_cb['diem_dat_hang_lai_rop'])} {don_vi} "
+                    f"(đang trên ngưỡng an toàn, Safety Stock {_vn(item_cb['muc_ton_an_toan'])} {don_vi})."
+                )
+                dau_so_sanh = ">"
+                hanh_dong_tom_tat = f"Dự phòng {_vn(so_luong_dat)} {don_vi}"
+
             ly_do_dong = (
-                f"Tồn kho còn {_vn(item_cb['ton_kho_hien_tai'])} {don_vi} ≤ ROP {_vn(item_cb['diem_dat_hang_lai_rop'])} {don_vi} "
-                f"(Safety Stock {_vn(item_cb['muc_ton_an_toan'])} {don_vi}). "
+                f"{mo_ta_ton} "
                 f"Mô hình ML '{ten_ml}' dự báo nhu cầu 7 ngày tới là {_vn(tong_7n)} {don_vi} "
                 f"(độ tin cậy {_vn(conf_pct, 1)}%). "
-                f"Chọn '{ten_ncc}' đạt điểm MCDM cao nhất ({_vn(diem_mcdm, 1)}/100), "
+                f"Chiến lược MCDM ({che_do_mcdm}) chọn '{ten_ncc}' đạt điểm cao nhất ({_vn(diem_mcdm, 1)}/100), "
                 f"Lead time {lead_time} ngày, đơn giá {_money(don_gia)}/{don_vi}.{so_sanh_ncc_2} "
-                f"Đề xuất đặt {_vn(so_luong_dat)} {don_vi}{moq_note}.{fefo_note}"
+                f"Đề xuất {_vn(so_luong_dat)} {don_vi}{moq_note}.{fefo_note}{trung_don_note}"
             )
 
             danh_sach_mat_hang_de_xuat.append(
@@ -1373,20 +1555,42 @@ def chay_ai_procurement_agent(
                     "ly_do_de_xuat": ly_do_dong,
                 }
             )
+            nhan_mcdm_ngan = {
+                "CAN_BANG": "MCDM",
+                "UU_TIEN_GIAO_NHANH": "MCDM Ưu tiên giao nhanh",
+                "UU_TIEN_GIA": "MCDM Ưu tiên giá",
+            }[che_do_mcdm]
             dong_phan_tich.append(
-                f"- {ten_nl}: Tồn {_vn(item_cb['ton_kho_hien_tai'])} ≤ ROP {_vn(item_cb['diem_dat_hang_lai_rop'])} {don_vi} "
+                f"- **{ten_nl}**: Tồn {_vn(item_cb['ton_kho_hien_tai'])} {dau_so_sanh} ROP {_vn(item_cb['diem_dat_hang_lai_rop'])} {don_vi} "
                 f"| Dự báo 7N ({ten_ml}): {_vn(tong_7n)} {don_vi} "
-                f"| Đặt {_vn(so_luong_dat)} {don_vi} từ '{ten_ncc}' (MCDM {_vn(diem_mcdm, 1)}/100, {_money(so_luong_dat * don_gia)})"
+                f"| {hanh_dong_tom_tat} từ **{ten_ncc}** ({nhan_mcdm_ngan} {_vn(diem_mcdm, 1)}/100, {_money(so_luong_dat * don_gia)})"
+                + (f" | {item_cb['canh_bao_trung_don']}" if item_cb.get("canh_bao_trung_don") else "")
             )
 
         # Bước 4: Gọi Tool `tao_phieu_de_xuat_mua`
         ds_ten_ml = ", ".join(sorted(cac_mo_hinh_ml_da_dung)) or "Ensemble_HW_Ridge"
+        if so_duoi_rop > 0:
+            ket_luan_rop = (
+                f"Phát hiện {so_duoi_rop} mặt hàng chạm ngưỡng cảnh báo ROP cần bổ sung "
+                f"(chế độ MCDM: {ten_chien_luoc_mcdm})."
+            )
+        else:
+            ket_luan_rop = (
+                f"Toàn bộ nguyên liệu trong phạm vi kiểm tra đang trên ngưỡng ROP an toàn; "
+                f"đã tổng hợp phân tích dự phòng cho {len(danh_sach_mat_hang_de_xuat)} mặt hàng "
+                f"(chế độ MCDM: {ten_chien_luoc_mcdm})."
+            )
+
         ly_do_tong_quan = (
             f"[Kiến trúc Hybrid Multi-Model AI] AI Procurement Agent đã phối hợp các mô hình dự báo chuỗi thời gian "
-            f"({ds_ten_ml}), bộ tính điểm đặt hàng lại (Dynamic ROP & Safety Stock), kiểm tra lô hàng FEFO "
-            f"và giải thuật đa tiêu chí MCDM trên toàn bộ 15 nguyên vật liệu. "
-            f"Phát hiện {len(danh_sach_mat_hang_de_xuat)} mặt hàng chạm ngưỡng cảnh báo ROP cần lập phiếu đề xuất mua bổ sung "
-            f"ở trạng thái CHỜ DUYỆT để Quản lý cửa hàng thẩm định."
+            f"({ds_ten_ml}), bộ tính điểm đặt hàng lại (Dynamic ROP & Safety Stock), kiểm tra lô hàng FEFO, "
+            f"đối chiếu đơn đang giao/chờ duyệt và giải thuật đa tiêu chí MCDM. "
+            f"{ket_luan_rop} "
+            + (
+                "Phiếu đề xuất được tạo ở trạng thái CHỜ DUYỆT để Quản lý cửa hàng thẩm định."
+                if yeu_cau.tao_phieu_de_xuat
+                else "Đang chạy ở chế độ chỉ phân tích nên không tạo phiếu đề xuất mới."
+            )
         )
 
         if yeu_cau.tao_phieu_de_xuat and danh_sach_mat_hang_de_xuat:
@@ -1420,21 +1624,12 @@ def chay_ai_procurement_agent(
         cac_mo_hinh = [
             f"Time-Series ML ({ds_ten_ml})",
             "Dynamic ROP & Safety Stock Engine (95% CI)",
-            "MCDM Multi-Criteria Supplier Scoring",
-            "FEFO Batch Expiry Risk Checker",
+            f"MCDM Multi-Criteria Supplier Scoring ({che_do_mcdm})",
+            "FEFO Batch Expiry & Pending-Order Checker",
             f"AI Agent Function Calling Orchestrator ({mo_hinh_llm})",
         ]
 
-        phan_hoi_text = (
-            f"{ly_do_tong_quan}\n"
-            + "\n".join(dong_phan_tich)
-            + (
-                f"\n=> Đã khởi tạo Phiếu đề xuất #{created_holder.get('proposal_id')} "
-                f"(Trạng thái: CHO_DUYET, Tổng tiền dự kiến: {_money(created_holder.get('tong_tien', 0.0))})."
-                if created_holder.get("proposal_id")
-                else ""
-            )
-        )
+        phan_hoi_text = "\n".join(dong_phan_tich) if dong_phan_tich else "Không có nguyên liệu nào cần xử lý trong phạm vi chọn."
 
     thoi_gian_giay = round(time.perf_counter() - t0, 4)
 

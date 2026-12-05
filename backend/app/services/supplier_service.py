@@ -1,5 +1,5 @@
 from sqlalchemy.orm import Session
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 from datetime import datetime
 
 from app.models.supplier import Supplier, SupplierQuotation
@@ -8,6 +8,12 @@ from app.schemas.supplier import (
     SupplierCreate, SupplierUpdate, SupplierOut, SupplierQuotationCreate,
     SupplierQuotationOut, SupplierCompareResult, SupplierMCDMScore
 )
+
+MCDM_WEIGHT_PROFILES: Dict[str, Dict[str, float]] = {
+    "CAN_BANG": {"gia": 0.40, "lead_time": 0.30, "chat_luong": 0.15, "uy_tin": 0.15},
+    "UU_TIEN_GIA": {"gia": 0.60, "lead_time": 0.15, "chat_luong": 0.15, "uy_tin": 0.10},
+    "UU_TIEN_GIAO_NHANH": {"gia": 0.20, "lead_time": 0.55, "chat_luong": 0.15, "uy_tin": 0.10},
+}
 
 def get_suppliers(db: Session, search: Optional[str] = None) -> List[SupplierOut]:
     query = db.query(Supplier).filter(Supplier.trang_thai == True)
@@ -119,13 +125,18 @@ def create_or_update_quotation(db: Session, data: SupplierQuotationCreate) -> Su
     db.refresh(quotation)
     return quotation
 
-def evaluate_suppliers_mcdm(db: Session, ingredient_id: int) -> SupplierCompareResult:
+def evaluate_suppliers_mcdm(
+    db: Session,
+    ingredient_id: int,
+    weights: Optional[Dict[str, float]] = None,
+) -> SupplierCompareResult:
     """
     Thuật toán Đánh giá Nhà cung cấp đa tiêu chuẩn (MCDM) theo Mục 6.3 Đặc tả:
-    Score(k) = 0.4 * (Gia_min / Gia_k)
-             + 0.3 * (LeadTime_min / LeadTime_k)
-             + 0.15 * (ChatLuong_k / 5.0)
-             + 0.15 * (UyTin_k / Max_UyTin)
+    Score(k) = w_gia * (Gia_min / Gia_k)
+             + w_lead * (LeadTime_min / LeadTime_k)
+             + w_chat_luong * (ChatLuong_k / 5.0)
+             + w_uy_tin * (UyTin_k / Max_UyTin)
+    Mặc định: w_gia=0.40, w_lead=0.30, w_chat_luong=0.15, w_uy_tin=0.15 (CAN_BANG).
     """
     ingredient = db.query(Ingredient).filter(Ingredient.ma_nguyen_lieu == ingredient_id).first()
     if not ingredient:
@@ -144,6 +155,17 @@ def evaluate_suppliers_mcdm(db: Session, ingredient_id: int) -> SupplierCompareR
             danh_sach_so_sanh=[]
         )
 
+    w = dict(MCDM_WEIGHT_PROFILES["CAN_BANG"])
+    if weights:
+        for k in ("gia", "lead_time", "chat_luong", "uy_tin"):
+            if k in weights and weights[k] is not None:
+                w[k] = max(0.0, float(weights[k]))
+    w_sum = sum(w.values())
+    if w_sum <= 0:
+        w = dict(MCDM_WEIGHT_PROFILES["CAN_BANG"])
+        w_sum = 1.0
+    w = {k: v / w_sum for k, v in w.items()}
+
     min_price = min(q.don_gia for q in quotations)
     min_lead_time = min(q.thoi_gian_giao_hang for q in quotations)
 
@@ -160,12 +182,12 @@ def evaluate_suppliers_mcdm(db: Session, ingredient_id: int) -> SupplierCompareR
         reputation_base = 5.0 if s.diem_uy_tin <= 5.0 else 100.0
         reputation_score = min(max(s.diem_uy_tin / reputation_base, 0.0), 1.0)
 
-        # Tính tổng điểm MCDM
+        # Tính tổng điểm MCDM theo bộ trọng số đã chuẩn hóa
         total_score = (
-            0.40 * price_score +
-            0.30 * lead_time_score +
-            0.15 * quality_score +
-            0.15 * reputation_score
+            w["gia"] * price_score +
+            w["lead_time"] * lead_time_score +
+            w["chat_luong"] * quality_score +
+            w["uy_tin"] * reputation_score
         )
 
         scored_list.append({
@@ -179,8 +201,10 @@ def evaluate_suppliers_mcdm(db: Session, ingredient_id: int) -> SupplierCompareR
             "diem_tong_hop_mcdm": round(total_score * 100, 2)  # Quy đổi về thang điểm 100 để trực quan
         })
 
-    # Sắp xếp giảm dần theo điểm tổng hợp MCDM
-    scored_list.sort(key=lambda x: x["diem_tong_hop_mcdm"], reverse=True)
+    # Sắp xếp giảm dần theo điểm tổng hợp MCDM (nếu bằng điểm ưu tiên giao nhanh hơn rồi giá rẻ hơn)
+    scored_list.sort(
+        key=lambda x: (-x["diem_tong_hop_mcdm"], x["thoi_gian_giao_hang"], x["don_gia"])
+    )
 
     result_items = []
     for rank, item in enumerate(scored_list, start=1):
@@ -205,3 +229,52 @@ def evaluate_suppliers_mcdm(db: Session, ingredient_id: int) -> SupplierCompareR
         nha_cung_cap_toi_uu=result_items[0] if result_items else None,
         danh_sach_so_sanh=result_items
     )
+
+
+def phan_tich_do_nhay_mcdm(db: Session) -> List[Dict[str, Any]]:
+    """
+    Tuần 11: Phân tích độ nhạy (Sensitivity Analysis) của thuật toán MCDM trên toàn bộ nguyên liệu
+    qua 3 bộ trọng số: CAN_BANG (40/30/15/15), UU_TIEN_GIA (60/15/15/10), UU_TIEN_GIAO_NHANH (20/55/15/10).
+    """
+    ingredients = (
+        db.query(Ingredient)
+        .filter(Ingredient.trang_thai == True)
+        .order_by(Ingredient.ma_nguyen_lieu.asc())
+        .all()
+    )
+    rows: List[Dict[str, Any]] = []
+    for ing in ingredients:
+        ket_qua_tung_profile: Dict[str, Any] = {}
+        so_ncc = 0
+        for profile_name, profile_weights in MCDM_WEIGHT_PROFILES.items():
+            res = evaluate_suppliers_mcdm(db, ing.ma_nguyen_lieu, weights=profile_weights)
+            so_ncc = max(so_ncc, len(res.danh_sach_so_sanh))
+            best = res.nha_cung_cap_toi_uu
+            ket_qua_tung_profile[profile_name] = {
+                "ma_nha_cung_cap": best.ma_nha_cung_cap if best else None,
+                "ten_nha_cung_cap": best.ten_nha_cung_cap if best else "N/A",
+                "diem_mcdm": best.diem_tong_hop_mcdm if best else 0.0,
+                "don_gia": best.don_gia if best else 0.0,
+                "lead_time": best.thoi_gian_giao_hang if best else 0,
+            }
+
+        winner_ids = {
+            v["ma_nha_cung_cap"]
+            for v in ket_qua_tung_profile.values()
+            if v["ma_nha_cung_cap"] is not None
+        }
+        rows.append(
+            {
+                "ma_nguyen_lieu": ing.ma_nguyen_lieu,
+                "ten_nguyen_lieu": ing.ten_nguyen_lieu,
+                "so_nha_cung_cap_bao_gia": so_ncc,
+                "ncc_can_bang": ket_qua_tung_profile["CAN_BANG"]["ten_nha_cung_cap"],
+                "diem_can_bang": ket_qua_tung_profile["CAN_BANG"]["diem_mcdm"],
+                "ncc_uu_tien_gia": ket_qua_tung_profile["UU_TIEN_GIA"]["ten_nha_cung_cap"],
+                "diem_uu_tien_gia": ket_qua_tung_profile["UU_TIEN_GIA"]["diem_mcdm"],
+                "ncc_uu_tien_giao_nhanh": ket_qua_tung_profile["UU_TIEN_GIAO_NHANH"]["ten_nha_cung_cap"],
+                "diem_uu_tien_giao_nhanh": ket_qua_tung_profile["UU_TIEN_GIAO_NHANH"]["diem_mcdm"],
+                "nhay_cam_trong_so": len(winner_ids) > 1,
+            }
+        )
+    return rows
