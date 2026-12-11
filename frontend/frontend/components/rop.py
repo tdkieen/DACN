@@ -55,8 +55,8 @@ def plan_state(content: rx.Component, empty: rx.Component, has_rows: rx.Var) -> 
     """Bọc nội dung theo 4 trạng thái: đang tải, lỗi, rỗng, có dữ liệu."""
     return rx.match(
         State.rop_status,
-        ("loading", ui.loading_state("Đang tính ROP và nhà cung cấp tối ưu...")),
-        ("idle", ui.loading_state("Đang tính ROP và nhà cung cấp tối ưu...")),
+        ("loading", ui.loading_state("Đang tính mức cần đặt thêm và nhà cung cấp tối ưu...")),
+        ("idle", ui.loading_state("Đang tính mức cần đặt thêm và nhà cung cấp tối ưu...")),
         (
             "error",
             ui.error_state(

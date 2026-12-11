@@ -7,7 +7,7 @@ from frontend.components import rop, ui
 from frontend.components.header import layout
 from frontend.state import State
 
-DIR_COLS = [("Nhà cung cấp", "30%"), ("Người liên hệ", "17%"), ("Điện thoại", "14%"), ("Giao hàng", "11%"), ("Uy tín", "10%"), ("Chất lượng", "10%"), ("Báo giá", "8%")]
+DIR_COLS = [("Nhà cung cấp", "27%"), ("Người liên hệ", "15%"), ("Điện thoại", "12%"), ("Giao hàng", "10%"), ("Uy tín", "9%"), ("Báo giá", "20%"), ("Thao tác", "7%")]
 
 
 def quote_filters() -> rx.Component:
@@ -61,9 +61,9 @@ def supplier_card(c: rx.Var) -> rx.Component:
         ui.divider(margin="9px 0 18px 0"),
         rx.vstack(
             ui.info_row("Thời gian giao hàng", c["lead"]),
-            ui.info_row("Số lượng tối thiểu", c["moq"]),
+            ui.info_row(ui.term("moq", font_size="14px", font_weight="400", color=t.TEXT), c["moq"]),
             ui.info_row("Điểm uy tín", c["rating"]),
-            ui.info_row("Điểm MCDM", c["score"].to(str) + " / 100"),
+            ui.info_row(ui.term("mcdm", font_size="14px", font_weight="400", color=t.TEXT), c["score"].to(str) + " / 100"),
             ui.info_row("Tổng tiền dự kiến", c["total"], color=t.PRIMARY),
             spacing="0",
             gap="19px",
@@ -226,7 +226,7 @@ def selected_tab() -> rx.Component:
                 rx.vstack(
                     rx.text("Nhà cung cấp được chọn cho từng nguyên liệu cần đặt", font_size="16px", font_weight="600", color=t.INK),
                     rx.text(
-                        State.rop_need_count.to_string() + " nguyên liệu dưới ROP  ·  "
+                        State.rop_need_count.to_string() + " nguyên liệu dưới mức cần đặt thêm  ·  "
                         + State.rop_supplier_count.to_string() + " nhà cung cấp  ·  Tổng dự kiến " + State.rop_total_fmt,
                         font_size="13px",
                         color=t.MUTED,
@@ -248,12 +248,12 @@ def selected_tab() -> rx.Component:
         ),
         rop.plan_state(
             content,
-            ui.card(ui.empty_state("Không có nguyên liệu nào dưới ROP nên chưa cần chọn nhà cung cấp.", "circle-check")),
+            ui.card(ui.empty_state("Không có nguyên liệu nào dưới mức cần đặt thêm nên chưa cần chọn nhà cung cấp.", "circle-check")),
             State.rop_selected_rows.length() > 0,
         ),
         ui.guardrail(
             "Tạo đề xuất chưa phải là đặt hàng.",
-            "AI chọn nhà cung cấp theo điểm MCDM (giá 40%, thời gian giao 30%, chất lượng 15%, uy tín 15%). Quản lý có thể đổi khi duyệt phiếu.",
+            "AI chọn nhà cung cấp theo điểm tổng hợp (giá 40%, thời gian giao 30%, chất lượng 15%, uy tín 15%). Quản lý có thể đổi khi duyệt phiếu.",
             background=t.SURFACE,
             border=f"1px solid {t.BORDER}",
             margin_top="20px",
@@ -280,19 +280,57 @@ def directory_row(s: rx.Var) -> rx.Component:
         ui.cell(s["phone"], DIR_COLS[2][1], font_size="13px", color=t.TEXT),
         ui.cell(s["lead"], DIR_COLS[3][1], font_size="13px", color=t.TEXT),
         ui.cell(s["rating"], DIR_COLS[4][1], font_size="13px", color=t.TEXT),
-        ui.cell(s["quality"], DIR_COLS[5][1], font_size="13px", color=t.TEXT),
-        ui.cell(s["n_quotes"], DIR_COLS[6][1], font_size="13px", color=t.PRIMARY),
+        ui.cell(
+            rx.cond(
+                s["has_quote"],
+                rx.vstack(
+                    rx.text(s["n_quotes"], font_size="13px", font_weight="600", color=t.PRIMARY),
+                    rx.text(s["quote_items"], font_size="11px", color=t.MUTED),
+                    spacing="0",
+                    gap="2px",
+                    align_items="start",
+                ),
+                ui.pill("Chưa có báo giá", tone="warning", border_radius="4px", font_size="11px"),
+            ),
+            DIR_COLS[5][1],
+            padding_right="8px",
+        ),
+        ui.cell(
+            rx.text("Sửa", font_size="14px", color=t.PRIMARY, cursor="pointer", on_click=State.open_edit_supplier(s["id"])),
+            DIR_COLS[6][1],
+        ),
         height="60px",
     )
 
 
 def directory_tab() -> rx.Component:
     return ui.card(
+        rx.cond(
+            State.suppliers_without_quote > 0,
+            rx.hstack(
+                rx.icon("info", size=15, color=t.WARNING),
+                rx.text(
+                    State.suppliers_without_quote.to_string() + " nhà cung cấp chưa có báo giá nên chưa được đưa vào so sánh. Bấm Sửa để thêm báo giá.",
+                    font_size="13px",
+                    color=t.WARNING,
+                ),
+                align="center",
+                gap="8px",
+                spacing="0",
+                padding="10px 14px",
+                border=f"1px solid {t.WARNING_BORDER}",
+                background=t.WARNING_SOFT,
+                border_radius=t.RADIUS_SM,
+                margin_bottom="16px",
+                width="100%",
+            ),
+            rx.fragment(),
+        ),
         rx.box(
             rx.box(
                 ui.table_header(DIR_COLS),
                 rx.cond(State.supplier_rows.length() > 0, rx.foreach(State.supplier_rows, directory_row), ui.empty_state("Chưa có nhà cung cấp.")),
-                min_width="860px",
+                min_width="900px",
             ),
             overflow_x="auto",
             width="100%",
@@ -309,29 +347,103 @@ def field(label: str, key: str, placeholder: str = "") -> rx.Component:
     )
 
 
+QUOTE_COLS = "minmax(0, 2.2fr) minmax(0, 1.1fr) minmax(0, 1fr) 32px"
+
+
+def quote_row(q: rx.Var) -> rx.Component:
+    idx = q["idx"].to(int)
+    return rx.grid(
+        rx.select.root(
+            rx.select.trigger(placeholder="Chọn nguyên liệu", width="100%"),
+            rx.select.content(rx.foreach(State.ingredient_options, lambda o: rx.select.item(o["label"], value=o["value"]))),
+            value=q["ma_nguyen_lieu"],
+            on_change=lambda v: State.set_supplier_quote_field(idx, "ma_nguyen_lieu", v),
+            disabled=q["locked"] == "1",
+        ),
+        rx.input(
+            value=q["don_gia"],
+            on_change=lambda v: State.set_supplier_quote_field(idx, "don_gia", v),
+            placeholder="VD: 185000",
+            aria_label="Đơn giá",
+            width="100%",
+        ),
+        rx.input(
+            rx.input.slot(rx.text(q["unit"], font_size="11px", color=t.SUBTLE), side="right"),
+            value=q["moq"],
+            on_change=lambda v: State.set_supplier_quote_field(idx, "moq", v),
+            aria_label="Mua tối thiểu",
+            width="100%",
+        ),
+        rx.cond(
+            q["locked"] == "1",
+            rx.box(),
+            rx.icon_button(rx.icon("x", size=14), variant="ghost", color=t.MUTED, on_click=State.remove_supplier_quote(idx), aria_label="Xóa dòng báo giá", cursor="pointer"),
+        ),
+        grid_template_columns=QUOTE_COLS,
+        gap="8px",
+        width="100%",
+        align_items="center",
+    )
+
+
 def supplier_dialog() -> rx.Component:
     return rx.dialog.root(
         rx.dialog.content(
-            rx.dialog.title("Thêm nhà cung cấp"),
+            rx.dialog.title(rx.cond(State.supplier_edit_id > 0, "Sửa nhà cung cấp", "Thêm nhà cung cấp")),
             rx.vstack(
                 field("Tên nhà cung cấp", "ten_nha_cung_cap"),
                 rx.grid(field("Người liên hệ", "nguoi_lien_he"), field("Số điện thoại", "sdt"), columns="2", gap="12px", width="100%"),
-                field("Email", "email"),
-                field("Địa chỉ", "dia_chi"),
-                rx.grid(field("Thời gian giao (ngày)", "thoi_gian_giao_du_kien"), field("Điểm uy tín (1–5)", "diem_uy_tin"), columns="2", gap="12px", width="100%"),
+                rx.grid(field("Email", "email"), field("Địa chỉ", "dia_chi"), columns="2", gap="12px", width="100%"),
+                rx.grid(
+                    field("Thời gian giao (ngày)", "thoi_gian_giao_du_kien"),
+                    field("Điểm uy tín (1–5)", "diem_uy_tin"),
+                    field("Điểm chất lượng (1–5)", "diem_chat_luong"),
+                    columns="3",
+                    gap="12px",
+                    width="100%",
+                ),
+                ui.divider(margin="4px 0"),
+                rx.hstack(
+                    rx.text("Báo giá", font_size="15px", font_weight="600", color=t.INK),
+                    ui.info_tip("moq"),
+                    rx.spacer(),
+                    ui.text_link("+ Thêm dòng báo giá", on_click=State.add_supplier_quote, font_size="13px"),
+                    width="100%",
+                    align="center",
+                    gap="6px",
+                ),
+                rx.text(
+                    "Nhà cung cấp chưa có báo giá sẽ không được đưa vào so sánh và không được AI chọn.",
+                    font_size="12px",
+                    color=t.MUTED,
+                ),
+                rx.grid(
+                    rx.text("Nguyên liệu", font_size="11px", font_weight="600", color=t.SUBTLE),
+                    rx.text("Đơn giá (₫)", font_size="11px", font_weight="600", color=t.SUBTLE),
+                    rx.text("Mua tối thiểu", font_size="11px", font_weight="600", color=t.SUBTLE),
+                    rx.box(),
+                    grid_template_columns=QUOTE_COLS,
+                    gap="8px",
+                    width="100%",
+                ),
+                rx.vstack(rx.foreach(State.supplier_quote_rows, quote_row), spacing="0", gap="8px", width="100%"),
                 spacing="3",
                 width="100%",
                 margin_top="12px",
             ),
             rx.hstack(
                 rx.dialog.close(ui.secondary_button("Hủy")),
-                ui.primary_button("Lưu nhà cung cấp", on_click=State.save_supplier),
+                ui.primary_button(
+                    rx.cond(State.supplier_saving, "Đang lưu…", "Lưu nhà cung cấp"),
+                    on_click=State.save_supplier,
+                    disabled=State.supplier_saving,
+                ),
                 justify="end",
                 width="100%",
                 margin_top="20px",
                 gap="10px",
             ),
-            max_width="520px",
+            max_width="640px",
         ),
         open=State.supplier_dialog_open,
         on_open_change=State.set_supplier_dialog_open,
@@ -343,7 +455,7 @@ def suppliers_page() -> rx.Component:
         rx.vstack(
             ui.page_title(
                 "Nhà cung cấp và báo giá",
-                "So sánh giá, MOQ và thời gian giao hàng trước khi chọn nhà cung cấp.",
+                "So sánh giá, số lượng mua tối thiểu và thời gian giao trước khi chọn nhà cung cấp.",
                 ui.primary_button("+  Thêm nhà cung cấp", on_click=State.open_supplier_dialog, width="180px", justify_content="flex-start", white_space="pre"),
             ),
             ui.underline_tabs(

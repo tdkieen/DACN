@@ -20,6 +20,8 @@ import math
 import os
 import typing
 
+from frontend import glossary as gl
+
 Row = dict[str, typing.Any]
 
 PLAN_PATH = os.getenv("ROP_PLAN_PATH", "/bo-sung/ke-hoach")
@@ -220,7 +222,7 @@ def _reason(ranked: list[Row], unit: str, moq_applied: bool) -> str:
     else:
         parts.append(f"giao trong {best['thoi_gian_giao_hang']} ngày")
     parts.append(f"chất lượng {_vn(best['diem_chat_luong'], 1)}/5")
-    text = f"Điểm MCDM {_vn(best['diem_tong_hop_mcdm'], 1)}/100: " + ", ".join(parts) + "."
+    text = f"Điểm tổng hợp {_vn(best['diem_tong_hop_mcdm'], 1)}/100: " + ", ".join(parts) + "."
     if len(ranked) > 1:
         alt = ranked[1]
         diff = alt["don_gia"] - best["don_gia"]
@@ -231,7 +233,7 @@ def _reason(ranked: list[Row], unit: str, moq_applied: bool) -> str:
     else:
         text += " Hiện chỉ có nhà cung cấp này báo giá."
     if moq_applied:
-        text += f" Đã làm tròn lên MOQ {_vn(best['so_luong_dat_toi_thieu'])} {unit}."
+        text += f" Đã làm tròn lên mức mua tối thiểu {_vn(best['so_luong_dat_toi_thieu'])} {unit}."
     return text
 
 
@@ -297,7 +299,7 @@ def display_row(p: Row) -> Row:
     if can_dat:
         status, tone = "Cần đặt ngay", "danger"
     elif rop > 0 and ton <= rop * 1.25:
-        status, tone = "Sắp chạm ROP", "warning"
+        status, tone = "Sắp tới mức cần đặt", "warning"
     else:
         status, tone = "Đủ hàng", "primary"
     ncc = p.get("nha_cung_cap_chon") or {}
@@ -311,7 +313,7 @@ def display_row(p: Row) -> Row:
         "rop": _vn(rop),
         "need": _vn(need) + " " + unit if need > 0 else "—",
         "need_raw": need,
-        "meta": f"TB {_vn(p.get('nhu_cau_tb_ngay'))} {unit}/ngày · Lead time {int(_f(p.get('thoi_gian_giao_hang')))} ngày",
+        "meta": f"TB {_vn(p.get('nhu_cau_tb_ngay'))} {unit}/ngày · Giao sau {int(_f(p.get('thoi_gian_giao_hang')))} ngày",
         "formula": f"{_vn(p.get('nhu_cau_tb_ngay'))} × {int(_f(p.get('thoi_gian_giao_hang')))} + {_vn(p.get('muc_ton_an_toan'))} = {_vn(rop)}",
         # Vạch tồn kho so với ROP: 100% = gấp đôi ROP
         "bar_pct": f"{min(ton / (rop * 2), 1) * 100:.0f}%" if rop > 0 else "100%",
@@ -326,15 +328,15 @@ def display_row(p: Row) -> Row:
         "ncc_lead": f"{int(_f(ncc.get('thoi_gian_giao_hang')))} ngày" if ncc else "—",
         "ncc_moq": f"{_vn(ncc.get('so_luong_dat_toi_thieu'))} {unit}" if ncc else "—",
         "ncc_score": _vn(ncc.get("diem_tong_hop_mcdm"), 1) if ncc else "—",
-        "reason": str(p.get("ly_do_chon_ncc") or "") or "Chưa có nhà cung cấp nào báo giá cho nguyên liệu này.",
+        "reason": gl.plain(str(p.get("ly_do_chon_ncc") or "")) or "Chưa có nhà cung cấp nào báo giá cho nguyên liệu này.",
         "total": _money(p.get("thanh_tien_du_kien")) if _f(p.get("thanh_tien_du_kien")) > 0 else "—",
         "total_raw": _f(p.get("thanh_tien_du_kien")),
         "urgency": ton / rop if rop > 0 else 99.0,
         # Nhãn ghép sẵn để giao diện không phải nối chuỗi trong foreach
         "ton_unit": f"{_vn(ton)} {unit}",
-        "formula_full": "TB/ngày × Lead time + Safety Stock = "
+        "formula_full": "Dùng TB/ngày × Số ngày giao + Lượng dự phòng = "
         + f"{_vn(p.get('nhu_cau_tb_ngay'))} × {int(_f(p.get('thoi_gian_giao_hang')))} + {_vn(p.get('muc_ton_an_toan'))} = {_vn(rop)}",
-        "stock_line": f"Tồn {_vn(ton)} / ROP {_vn(rop)} {unit}  ·  Cần đặt " + (f"{_vn(need)} {unit}" if need > 0 else "—"),
-        "ncc_score_label": f"MCDM {_vn(ncc.get('diem_tong_hop_mcdm'), 1)}/100" if ncc else "",
-        "ncc_moq_label": f"MOQ {_vn(ncc.get('so_luong_dat_toi_thieu'))} {unit}" if ncc else "",
+        "stock_line": f"Tồn {_vn(ton)} / Mức cần đặt {_vn(rop)} {unit}  ·  Cần đặt " + (f"{_vn(need)} {unit}" if need > 0 else "—"),
+        "ncc_score_label": f"Điểm tổng hợp {_vn(ncc.get('diem_tong_hop_mcdm'), 1)}/100" if ncc else "",
+        "ncc_moq_label": f"Mua tối thiểu {_vn(ncc.get('so_luong_dat_toi_thieu'))} {unit}" if ncc else "",
     }

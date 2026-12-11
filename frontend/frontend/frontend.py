@@ -7,27 +7,24 @@ from frontend.pages.forecast import forecast_page
 from frontend.pages.history import history_page
 from frontend.pages.inventory import inventory_page
 from frontend.pages.login import login_page
+from frontend.pages.menu import menu_page
 from frontend.pages.proposal_detail import proposal_detail_page
 from frontend.pages.proposals import proposals_page
 from frontend.pages.purchase_orders import purchase_orders_page
+from frontend.pages.sales import sales_page
+from frontend.pages.settings import settings_page
 from frontend.pages.suppliers import suppliers_page
 from frontend.state import State
+from frontend.state_setup import MenuState, SalesState, SettingsState
 from frontend.state_workflow import AgentState, OrderState
 
-# Reflex App: font Be Vietnam Pro + Radix Theme sáng (màu chi tiết nằm ở frontend/theme.py)
+# Reflex App: font Be Vietnam Pro (Radix Theme sáng cấu hình trong rxconfig.py, màu chi tiết ở frontend/theme.py)
 app = rx.App(
     stylesheets=[t.FONT_URL],
     style={
         "font_family": t.FONT_FAMILY,
         "::selection": {"background": t.PRIMARY_SOFT},
     },
-    theme=rx.theme(
-        appearance="light",
-        has_background=True,
-        accent_color="blue",
-        gray_color="slate",
-        radius="medium",
-    ),
     head_components=[
         rx.el.meta(name="description", content="Hệ thống AI Procurement Agent & Quản lý tồn kho quán cà phê - HUTECH"),
     ],
@@ -38,10 +35,10 @@ app.add_page(login_page, route="/login", title="Đăng nhập | AI Procurement",
 
 # Các trang nội bộ: luôn chạy State.require_access trước để kiểm tra đăng nhập và vai trò
 PAGES = [
-    (dashboard_page, "/", "Tổng quan tồn kho", [State.load_dashboard, OrderState.load_orders]),
-    (dashboard_page, "/dashboard", "Tổng quan tồn kho", [State.load_dashboard, OrderState.load_orders]),
+    (dashboard_page, "/", "Tổng quan tồn kho", [State.load_dashboard, OrderState.load_orders, SettingsState.load_setup_status]),
+    (dashboard_page, "/dashboard", "Tổng quan tồn kho", [State.load_dashboard, OrderState.load_orders, SettingsState.load_setup_status]),
     (inventory_page, "/inventory", "Quản lý kho", [State.load_inventory, State.load_rop_plan]),
-    (forecast_page, "/forecast", "Dự báo nhu cầu", State.load_forecast),
+    (forecast_page, "/forecast", "Dự báo nhu cầu", [State.load_forecast, SettingsState.load_estimates]),
     (suppliers_page, "/suppliers", "Nhà cung cấp và báo giá", [State.load_suppliers, State.load_rop_plan]),
     (proposals_page, "/proposals", "Đề xuất mua hàng", State.load_proposals),
     (proposal_detail_page, "/proposals/[ma_phieu]", "Chi tiết đề xuất", State.load_proposal_detail),
@@ -50,7 +47,16 @@ PAGES = [
     (ai_agent_page, "/ai-agent", "Trợ lý AI mua hàng", AgentState.load_agent_page),
     # Tuần 8 + 10: Đơn mua hàng & nhận hàng nhập kho (End-to-End)
     (purchase_orders_page, "/orders", "Đơn mua hàng", OrderState.load_orders),
+    # Đợt bổ sung: quán mới mở dùng được ngay
+    (menu_page, "/menu", "Thực đơn & Công thức", MenuState.load_menu),
+    (sales_page, "/ban-hang", "Bán hàng", SalesState.load_sales_page),
+    (settings_page, "/settings", "Cài đặt", SettingsState.load_settings),
 ]
 
 for component, route, title, loader in PAGES:
-    app.add_page(component, route=route, title=f"{title} | AI Procurement", on_load=[State.require_access, *(loader if isinstance(loader, list) else [loader])])
+    app.add_page(
+        component,
+        route=route,
+        title=f"{title} | AI Procurement",
+        on_load=[State.require_access, State.load_store_info, *(loader if isinstance(loader, list) else [loader])],
+    )

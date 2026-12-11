@@ -166,7 +166,7 @@ def e2e_strip() -> rx.Component:
     return rx.box(
         rx.text("Từ cảnh báo thiếu hàng tới kệ kho, mỗi bước đều có người chịu trách nhiệm.", font_size="17px", font_weight="600", color="#FFFFFF"),
         rx.grid(
-            stepx("01", "ROP phát hiện thiếu", "/inventory"),
+            stepx("01", "Phát hiện dưới mức cần đặt", "/inventory"),
             stepx("02", "AI lập phiếu", "/ai-agent"),
             stepx("03", "Quản lý duyệt", "/proposals"),
             stepx("04", "Đơn gửi NCC", "/orders"),

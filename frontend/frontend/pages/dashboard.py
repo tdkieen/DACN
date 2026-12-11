@@ -7,6 +7,7 @@ from frontend.components import ui
 from frontend.components.header import layout
 from frontend.state import State
 from frontend.state_workflow import OrderState
+from frontend.pages.settings import setup_progress_card, setup_wizard
 
 
 def kpi(title, value, hint, hint_color) -> rx.Component:
@@ -132,7 +133,7 @@ def ai_recommendation() -> rx.Component:
     )
 
 
-WATCH_COLS = [("Nguyên liệu", "26%"), ("Đơn vị", "10%"), ("Tồn hiện tại", "14.5%"), ("Tồn an toàn", "15.5%"), ("ROP", "16%"), ("Trạng thái", "18%")]
+WATCH_COLS = [("Nguyên liệu", "26%"), ("Đơn vị", "10%"), ("Tồn hiện tại", "14.5%"), ("term:safety_stock", "15.5%"), ("term:rop", "16%"), ("Trạng thái", "18%")]
 
 
 def watch_row(r: rx.Var) -> rx.Component:
@@ -239,6 +240,8 @@ def dashboard_page() -> rx.Component:
                 width="100%",
                 margin_bottom="20px",
             ),
+            setup_progress_card(),
+            setup_wizard(),
             alert_banner(),
             pipeline(),
             rx.grid(

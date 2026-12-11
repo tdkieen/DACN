@@ -1,6 +1,8 @@
 // Tuần 12 · Kịch bản kiểm thử End-to-End bằng Playwright (chạy với Backend + Frontend đang bật).
 // Luồng: đăng nhập Quản lý -> chạy AI Agent -> mở phiếu -> sửa số lượng -> từ chối không lý do (phải bị chặn)
-//        -> duyệt -> trang Đơn mua hàng -> nhận hàng nhập kho -> lịch sử duyệt -> giao diện điện thoại.
+//        -> duyệt -> trang Đơn mua hàng -> nhận hàng nhập kho -> lịch sử duyệt
+//        -> Thực đơn -> Bán hàng (chat + xác nhận, chống ghi trùng) -> Cài đặt -> sửa NCC -> Dự báo
+//        -> giao diện điện thoại -> phân quyền tài khoản kho.
 // Cài:  npm i -D playwright && npx playwright install chromium
 // Chạy: node tests/e2e_smoke.js      (BASE_URL, SHOT_DIR tùy chọn)
 // Lưu ý: kịch bản tạo phiếu và nhập kho thật trong CSDL, nên chạy trên CSDL thử nghiệm.
@@ -73,12 +75,63 @@ fs.mkdirSync(S, { recursive: true });
     await p.goto(BASE + '/history'); await p.waitForTimeout(3000);
     await p.screenshot({ path: S + '13_history.png', fullPage: true });
   });
+  // ---- Đợt bổ sung (Hào): Thực đơn, Bán hàng, Cài đặt, Báo giá NCC, Dự báo ước lượng ----
+  await step('menu', async () => {
+    await p.goto(BASE + '/menu'); await p.waitForTimeout(3500);
+    await p.screenshot({ path: S + '16_menu.png', fullPage: true });
+    const edit = p.getByText('Sửa', { exact: true }).first();
+    if (await edit.count()) { await edit.click(); await p.waitForTimeout(1000); await p.screenshot({ path: S + '17_menu_edit.png' }); await p.keyboard.press('Escape'); }
+  });
+  await step('sales-chat', async () => {
+    await p.goto(BASE + '/ban-hang'); await p.waitForTimeout(3500);
+    await p.getByPlaceholder(/ca sáng bán 30/).fill('ca sáng bán 30 bạc xỉu, 12 đen đá');
+    await p.getByRole('button', { name: 'Gửi' }).click();
+    await p.getByRole('button', { name: 'Xác nhận' }).waitFor({ timeout: 30000 });
+    await p.waitForTimeout(800);
+    await p.screenshot({ path: S + '18_sales_preview.png', fullPage: true });
+    await p.getByRole('button', { name: 'Xác nhận' }).click(); await p.waitForTimeout(3500);
+    await p.screenshot({ path: S + '19_sales_confirmed.png', fullPage: true });
+    // Bấm lại phải không ghi trùng: nút Xác nhận đã bị khóa/ẩn
+    const again = p.getByRole('button', { name: 'Xác nhận' });
+    const canClickAgain = (await again.count()) > 0 && await again.first().isEnabled();
+    console.log('  confirm still clickable after save?', canClickAgain);
+  });
+  await step('settings', async () => {
+    await p.goto(BASE + '/settings'); await p.waitForTimeout(3500);
+    await p.screenshot({ path: S + '20_settings.png', fullPage: true });
+  });
+  await step('supplier-edit', async () => {
+    await p.goto(BASE + '/suppliers'); await p.waitForTimeout(3500);
+    await p.getByText('Sửa', { exact: true }).first().click(); await p.waitForTimeout(1200);
+    await p.screenshot({ path: S + '21_supplier_edit.png' });
+    await p.keyboard.press('Escape');
+  });
+  await step('forecast-estimate', async () => {
+    await p.goto(BASE + '/forecast'); await p.waitForTimeout(4000);
+    await p.screenshot({ path: S + '22_forecast.png', fullPage: true });
+  });
   await step('mobile-orders', async () => {
     await p.setViewportSize({ width: 390, height: 844 });
     await p.goto(BASE + '/orders'); await p.waitForTimeout(3500);
     await p.screenshot({ path: S + '14_mobile_orders.png', fullPage: true });
     await p.goto(BASE + '/ai-agent'); await p.waitForTimeout(3500);
     await p.screenshot({ path: S + '15_mobile_agent.png', fullPage: true });
+  });
+  // Phân quyền: nhân viên kho vào được Bán hàng nhưng không vào Thực đơn / Cài đặt
+  await step('role-kho', async () => {
+    const c = await b.newContext({ viewport: { width: 1440, height: 1000 } });
+    const k = await c.newPage();
+    await k.goto(BASE + '/login'); await k.waitForTimeout(2500);
+    await k.locator('input').first().fill('kho@coffee.vn');
+    await k.locator('input[type=password]').fill('admin123');
+    await k.keyboard.press('Enter');
+    await k.waitForURL('**/inventory', { timeout: 20000 }); await k.waitForTimeout(2000);
+    await k.goto(BASE + '/ban-hang'); await k.waitForTimeout(3000);
+    console.log('  kho /ban-hang ->', new URL(k.url()).pathname);
+    await k.goto(BASE + '/settings'); await k.waitForTimeout(3000);
+    console.log('  kho /settings ->', new URL(k.url()).pathname, '(mong đợi bị chuyển đi)');
+    await k.screenshot({ path: S + '23_kho_settings_blocked.png', fullPage: true });
+    await c.close();
   });
   console.log('ERRORS', JSON.stringify(errs.slice(0, 10)));
   await b.close();

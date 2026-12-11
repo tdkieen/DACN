@@ -20,7 +20,7 @@ STATUS_OPTIONS = [
     ("TON_DU", "Tồn dư"),
 ]
 
-ROP_COLS = [("Nguyên liệu", "27%"), ("Tồn hiện tại", "13%"), ("Safety Stock", "11%"), ("ROP", "10%"), ("Cần đặt", "12%"), ("Trạng thái", "13%"), ("Thao tác", "14%")]
+ROP_COLS = [("Nguyên liệu", "25%"), ("Tồn hiện tại", "13%"), ("term:safety_stock", "13%"), ("term:rop", "14%"), ("Cần đặt", "10%"), ("Trạng thái", "12%"), ("Thao tác", "13%")]
 
 TX_TYPES = [("NHAP", "Nhập kho"), ("XUAT_BAN", "Xuất bán"), ("HAO_HUT", "Hao hụt"), ("KIEM_KE", "Kiểm kê")]
 
@@ -30,7 +30,7 @@ def ingredient_row(r: rx.Var) -> rx.Component:
         ui.cell(
             rx.vstack(
                 rx.text(r["ten_nguyen_lieu"], font_size="14px", font_weight="600", color=t.INK),
-                rx.text("#" + r["ma"].to(str) + " · Dự báo 7 ngày: " + r["du_bao_fmt"].to(str) + " · ROP: " + r["rop_fmt"].to(str), font_size="11px", color=t.MUTED),
+                rx.text("#" + r["ma"].to(str) + " · Dự báo 7 ngày: " + r["du_bao_fmt"].to(str) + " · Mức cần đặt thêm: " + r["rop_fmt"].to(str), font_size="11px", color=t.MUTED),
                 spacing="0",
                 gap="2px",
                 align_items="start",
@@ -62,7 +62,7 @@ def ingredient_panel() -> rx.Component:
             State.rop_need_count > 0,
             rx.hstack(
                 rx.icon("triangle-alert", size=16, color=t.DANGER),
-                rx.text(State.rop_need_count.to_string() + " nguyên liệu đã chạm điểm đặt hàng (ROP).", font_size="13px", font_weight="600", color=t.DANGER),
+                rx.text(State.rop_need_count.to_string() + " nguyên liệu đã xuống tới mức cần đặt thêm.", font_size="13px", font_weight="600", color=t.DANGER),
                 rx.spacer(),
                 ui.text_link("Xem số lượng cần đặt và tạo đề xuất  →", on_click=State.set_inventory_tab("rop"), white_space="pre"),
                 width="100%",
@@ -181,7 +181,7 @@ def _rop_stat(value, label, color: str = t.INK) -> rx.Component:
 def rop_panel() -> rx.Component:
     table = rx.box(
         rx.box(
-            ui.table_header(ROP_COLS),
+            ui.table_header_terms(ROP_COLS),
             rx.foreach(State.rop_rows, rop_row),
             min_width="900px",
         ),
@@ -190,13 +190,13 @@ def rop_panel() -> rx.Component:
     )
     empty = rx.cond(
         State.rop_only_need,
-        ui.empty_state("Không có nguyên liệu nào dưới ROP. Kho đang đủ hàng.", "circle-check"),
-        ui.empty_state("Chưa có nguyên liệu nào để tính ROP. Hãy thêm nguyên liệu trước."),
+        ui.empty_state("Không có nguyên liệu nào dưới mức cần đặt thêm. Kho đang đủ hàng.", "circle-check"),
+        ui.empty_state("Chưa có nguyên liệu nào để tính mức cần đặt thêm. Hãy thêm nguyên liệu trước."),
     )
     return ui.card(
         rx.hstack(
             _rop_stat(State.rop_need_count.to_string(), "Nguyên liệu cần đặt ngay", t.DANGER),
-            _rop_stat(State.rop_near_count.to_string(), "Sắp chạm ROP", t.WARNING),
+            _rop_stat(State.rop_near_count.to_string(), "Sắp tới mức cần đặt", t.WARNING),
             _rop_stat(State.rop_total_fmt, "Tổng tiền dự kiến", t.PRIMARY),
             rx.spacer(),
             rx.vstack(
@@ -216,7 +216,7 @@ def rop_panel() -> rx.Component:
         rx.hstack(
             rx.icon("info", size=14, color=t.PRIMARY),
             rx.text(
-                "ROP = Nhu cầu dự báo TB/ngày × Lead time NCC + Safety Stock. Khi tồn hiện tại ≤ ROP, hệ thống đề xuất đặt thêm. "
+                "Mức cần đặt thêm = lượng dùng trung bình mỗi ngày × số ngày nhà cung cấp giao + lượng dự phòng. Khi tồn kho xuống tới mức này, hệ thống đề xuất đặt thêm. "
                 "Phiếu tạo ra chỉ là đề xuất, Quản lý duyệt rồi mới gửi nhà cung cấp.",
                 font_size="12px",
                 color=t.TEXT,
@@ -578,6 +578,23 @@ def ingredient_dialog() -> rx.Component:
                     gap="12px",
                     width="100%",
                 ),
+                rx.cond(
+                    is_restock,
+                    rx.vstack(
+                        rx.text("Ngày hết hạn của lô nhập thêm", font_size="13px", font_weight="500", color=t.INK),
+                        rx.input(
+                            type="date",
+                            value=State.ing_form["han_su_dung"],
+                            on_change=lambda v: State.set_ing_field("han_su_dung", v),
+                            width="100%",
+                            aria_label="Ngày hết hạn",
+                        ),
+                        rx.text("Đã gợi ý sẵn theo loại nguyên liệu, sửa lại theo ngày in trên bao bì.", font_size="12px", color=t.MUTED),
+                        spacing="1",
+                        width="100%",
+                    ),
+                    rx.fragment(),
+                ),
                 spacing="3",
                 width="100%",
             ),
@@ -624,7 +641,7 @@ def tx_dialog() -> rx.Component:
     return rx.dialog.root(
         rx.dialog.content(
             rx.dialog.title("Nhập / xuất kho"),
-            rx.dialog.description("Xuất bán và hao hụt sẽ tự trừ các lô theo FEFO (hết hạn trước xuất trước).", font_size="13px", color=t.MUTED, margin_bottom="12px"),
+            rx.dialog.description(rx.hstack(rx.text("Nhập kho tạo lô mới có hạn sử dụng. Xuất bán và hao hụt tự trừ lô hết hạn trước, dùng trước.", font_size="13px", color=t.MUTED), ui.info_tip("fefo"), align="center", gap="6px", spacing="0"), margin_bottom="12px"),
             rx.vstack(
                 rx.text("Nguyên liệu", font_size="13px", font_weight="500"),
                 rx.select.root(
@@ -653,8 +670,51 @@ def tx_dialog() -> rx.Component:
                     gap="12px",
                     width="100%",
                 ),
-                rx.text("Ghi chú", font_size="13px", font_weight="500"),
-                rx.input(value=State.tx_form["ghi_chu"], on_change=lambda v: State.set_tx_field("ghi_chu", v), width="100%"),
+                rx.cond(
+                    State.tx_form["loai_giao_dich"] == "NHAP",
+                    rx.vstack(
+                        rx.grid(
+                            rx.vstack(
+                                rx.text("Ngày hết hạn", font_size="13px", font_weight="500"),
+                                rx.input(
+                                    type="date",
+                                    value=State.tx_form["han_su_dung"],
+                                    on_change=lambda v: State.set_tx_field("han_su_dung", v),
+                                    width="100%",
+                                    aria_label="Ngày hết hạn",
+                                ),
+                                spacing="1",
+                            ),
+                            rx.vstack(
+                                rx.text("Đơn giá nhập (₫)", font_size="13px", font_weight="500"),
+                                rx.input(value=State.tx_form["don_gia_nhap"], on_change=lambda v: State.set_tx_field("don_gia_nhap", v), placeholder="Không bắt buộc", width="100%"),
+                                spacing="1",
+                            ),
+                            columns="2",
+                            gap="12px",
+                            width="100%",
+                        ),
+                        rx.text(State.tx_expiry_hint, font_size="12px", color=t.MUTED),
+                        rx.text("Mã lô của nhà cung cấp (không bắt buộc)", font_size="13px", font_weight="500"),
+                        rx.input(value=State.tx_form["ma_lo"], on_change=lambda v: State.set_tx_field("ma_lo", v), placeholder="VD: LOT-2412", width="100%"),
+                        spacing="2",
+                        width="100%",
+                        padding="10px 12px",
+                        background=t.PRIMARY_TINT,
+                        border_radius=t.RADIUS_SM,
+                    ),
+                    rx.fragment(),
+                ),
+                rx.cond(
+                    State.tx_form["loai_giao_dich"] != "NHAP",
+                    rx.vstack(
+                        rx.text("Ghi chú", font_size="13px", font_weight="500"),
+                        rx.input(value=State.tx_form["ghi_chu"], on_change=lambda v: State.set_tx_field("ghi_chu", v), width="100%"),
+                        spacing="2",
+                        width="100%",
+                    ),
+                    rx.fragment(),
+                ),
                 spacing="2",
                 width="100%",
             ),
@@ -682,7 +742,7 @@ def inventory_page() -> rx.Component:
                 ui.primary_button("+  Thêm nguyên liệu", on_click=State.open_add_ingredient, width="180px", justify_content="flex-start", white_space="pre"),
             ),
             ui.underline_tabs(
-                [("nguyen-lieu", "Nguyên liệu"), ("rop", "Điểm đặt hàng (ROP)"), ("lo-hang", "Lô hàng"), ("giao-dich", "Giao dịch kho")],
+                [("nguyen-lieu", "Nguyên liệu"), ("rop", "Mức cần đặt thêm"), ("lo-hang", "Lô hàng"), ("giao-dich", "Giao dịch kho")],
                 State.active_tab_inventory,
                 State.set_inventory_tab,
                 margin_bottom="21px",

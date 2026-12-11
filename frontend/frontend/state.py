@@ -9,6 +9,7 @@ from decimal import Decimal, ROUND_HALF_UP
 import httpx
 import reflex as rx
 
+from frontend import glossary as gl
 from frontend import orders as od
 from frontend import replenishment as rp
 from frontend.permissions import (
@@ -300,6 +301,9 @@ class State(rx.State):
     compare_result: Row = {}
     supplier_dialog_open: bool = False
     supplier_form: dict[str, str] = {}
+    supplier_edit_id: int = 0
+    supplier_quotes: list[dict[str, str]] = []
+    supplier_saving: bool = False
 
     # Tuần 7: kế hoạch bổ sung (ROP, Safety Stock, NCC được chọn)
     rop_plan: list[Row] = []
@@ -341,6 +345,13 @@ class State(rx.State):
     login_loading: bool = False
     session_expired: bool = False
     auth_enabled: bool = AUTH_ENABLED
+
+    # Thông tin quán (sidebar): lấy từ GET /cua-hang, chưa có API thì dùng bản lưu trên trình duyệt
+    store_name: str = rx.LocalStorage("Cà phê", name="dacn_store_name")
+    store_branch: str = rx.LocalStorage("Chi nhánh 01", name="dacn_store_branch")
+    store_address: str = rx.LocalStorage("Thành phố Hồ Chí Minh", name="dacn_store_address")
+    store_configured: str = rx.LocalStorage("", name="dacn_store_configured")
+    store_source: str = ""  # api | local
 
     # ==========================================
     # HẠ TẦNG GỌI API
@@ -519,6 +530,38 @@ class State(rx.State):
         if not AUTH_ENABLED:
             return True
         return self.user_role in CAN_RUN_AGENT
+
+    # ==========================================
+    # THÔNG TIN QUÁN (thay cho tên viết cứng trong sidebar)
+    # ==========================================
+
+    async def _fetch_store(self, client: httpx.AsyncClient):
+        try:
+            res = await client.get("/cua-hang")
+        except Exception:
+            return
+        if res.status_code == 200:
+            d = res.json() or {}
+            self.store_name = str(d.get("ten_cua_hang") or d.get("ten_quan") or self.store_name)
+            self.store_branch = str(d.get("chi_nhanh") or "")
+            self.store_address = str(d.get("dia_chi") or "")
+            self.store_source = "api"
+        else:
+            self.store_source = "local"
+
+    async def load_store_info(self):
+        if not self.is_logged_in or self.store_source == "api":
+            return
+        try:
+            async with self._client() as client:
+                await self._fetch_store(client)
+        except Exception:
+            pass
+
+    @rx.var
+    def store_title(self) -> str:
+        name = self.store_name or "Cà phê"
+        return f"{name} · {self.store_branch}" if self.store_branch else name
 
     # ==========================================
     # TẢI DỮ LIỆU THEO TRANG
@@ -859,6 +902,50 @@ class State(rx.State):
         return bool(self.active_forecast_info.get("la_du_lieu_uoc_tinh", False))
 
     @rx.var
+    def forecast_mode(self) -> str:
+        """ML | UOC_LUONG | KET_HOP. Backend mới (Trường) trả che_do_du_bao; bản cũ chỉ có la_du_lieu_uoc_tinh."""
+        mode = str(self.active_forecast_info.get("che_do_du_bao") or "").upper()
+        if mode in ("ML", "UOC_LUONG", "KET_HOP"):
+            return mode
+        return "UOC_LUONG" if self.forecast_is_estimate else "ML"
+
+    @rx.var
+    def forecast_mode_label(self) -> str:
+        return {
+            "ML": "Mô hình học máy",
+            "UOC_LUONG": "Ước lượng (quán mới)",
+            "KET_HOP": "Kết hợp ước lượng + số bán thật",
+        }.get(self.forecast_mode, "Mô hình học máy")
+
+    @rx.var
+    def forecast_mode_tone(self) -> str:
+        return {"ML": "success", "UOC_LUONG": "warning", "KET_HOP": "info"}.get(self.forecast_mode, "neutral")
+
+    @rx.var
+    def forecast_days_need(self) -> int:
+        return int(_f(self.active_forecast_info.get("so_ngay_can")) or 42)
+
+    @rx.var
+    def forecast_days_have(self) -> int:
+        """Số ngày có số bán thật. Backend cũ chưa trả trường này: ML coi như đủ, ước lượng coi như 0."""
+        v = self.active_forecast_info.get("so_ngay_du_lieu")
+        if v is None:
+            return self.forecast_days_need if self.forecast_mode == "ML" else 0
+        return int(_f(v))
+
+    @rx.var
+    def forecast_data_progress(self) -> str:
+        have, need = min(self.forecast_days_have, self.forecast_days_need), self.forecast_days_need
+        if have >= need:
+            return f"Đã đủ {need} ngày bán hàng để dùng mô hình học máy."
+        return f"Đã có {have}/{need} ngày bán hàng, còn {need - have} ngày nữa sẽ chuyển sang mô hình học máy."
+
+    @rx.var
+    def forecast_data_pct(self) -> int:
+        need = max(self.forecast_days_need, 1)
+        return min(100, round(self.forecast_days_have * 100 / need))
+
+    @rx.var
     def forecast_note(self) -> str:
         data = self.active_forecast_data
         if len(data) < 2:
@@ -1138,6 +1225,7 @@ class State(rx.State):
                 "muc_ton_an_toan": _fmt_input_num(i.get("muc_ton_an_toan", "")),
                 "muc_ton_toi_da": _fmt_input_num(i.get("muc_ton_toi_da", "")),
                 "ton_kho_hien_tai": _fmt_input_num(suggested_qty),
+                "han_su_dung": gl.suggest_expiry(i.get("danh_muc")),
             }
         elif key.startswith("preset:"):
             try:
@@ -1173,22 +1261,18 @@ class State(rx.State):
             unit_str = str(f.get("don_vi_tinh", "")).strip()
             if _is_discrete_unit(unit_str) and qty_add != int(qty_add):
                 return rx.toast.error(f"Đơn vị '{unit_str}' khi nhập hàng phải là số nguyên (VD: {math.ceil(qty_add)}).")
-            tx_payload = {
-                "ma_nguyen_lieu": self.ing_restock_id,
-                "loai_giao_dich": "NHAP",
-                "so_luong": qty_add,
-                "ma_tham_chieu": f"NHAP-NHANH-{datetime.now():%Y%m%d%H%M%S}",
-                "ghi_chu": f"Nhập thêm hàng nhanh từ đề xuất ({f.get('ten_nguyen_lieu', '')})",
-            }
+            expiry = f.get("han_su_dung") or gl.suggest_expiry(f.get("danh_muc"))
+            if expiry < date.today().isoformat():
+                return rx.toast.error("Ngày hết hạn đã qua. Kiểm tra lại ngày in trên bao bì.")
             try:
                 async with self._client() as client:
-                    res = await client.post("/inventory/transactions", json=tx_payload)
+                    res = await self._create_batch(client, self.ing_restock_id, qty_add, expiry, 0, f"NHAP-NHANH-{datetime.now():%Y%m%d%H%M%S}")
                 if res.status_code in (200, 201):
                     self.ing_dialog_open = False
                     self.ing_restock_id = 0
                     self.ing_preset_selected = ""
                     return [
-                        rx.toast.success(f"Đã nhập thêm {fmt_num(qty_add)} {f.get('don_vi_tinh', '')} {f.get('ten_nguyen_lieu', '')} vào kho."),
+                        rx.toast.success(f"Đã nhập thêm {fmt_num(qty_add)} {f.get('don_vi_tinh', '')} {f.get('ten_nguyen_lieu', '')} vào kho, hạn sử dụng {fmt_date(expiry)}."),
                         State.load_inventory,
                     ]
                 return rx.toast.error(f"Nhập thêm thất bại: {res.text[:200]}")
@@ -1242,9 +1326,23 @@ class State(rx.State):
             return rx.toast.error(f"Lỗi kết nối: {e}")
 
     # --- Dialog nhập / xuất kho ---
+    def _ingredient_by_id(self, ingredient_id: typing.Any) -> Row:
+        return next((x for x in self.ingredients if str(x.get("ma_nguyen_lieu")) == str(ingredient_id)), {})
+
+    def _suggest_expiry_for(self, ingredient_id: typing.Any) -> str:
+        return gl.suggest_expiry(self._ingredient_by_id(ingredient_id).get("danh_muc"))
+
     def open_tx_dialog(self):
         first = self.ingredient_options[0]["value"] if self.ingredient_options else ""
-        self.tx_form = {"ma_nguyen_lieu": first, "loai_giao_dich": "NHAP", "so_luong": "", "ghi_chu": ""}
+        self.tx_form = {
+            "ma_nguyen_lieu": first,
+            "loai_giao_dich": "NHAP",
+            "so_luong": "",
+            "ghi_chu": "",
+            "han_su_dung": self._suggest_expiry_for(first) if first else "",
+            "don_gia_nhap": "",
+            "ma_lo": "",
+        }
         self.tx_dialog_open = True
 
     def set_tx_dialog_open(self, val: bool):
@@ -1252,6 +1350,28 @@ class State(rx.State):
 
     def set_tx_field(self, field: str, val: str):
         self.tx_form = {**self.tx_form, field: val}
+        if field == "ma_nguyen_lieu":
+            # đổi nguyên liệu thì gợi ý lại hạn sử dụng theo loại nguyên liệu
+            self.tx_form = {**self.tx_form, "han_su_dung": self._suggest_expiry_for(val)}
+
+    @rx.var
+    def tx_expiry_hint(self) -> str:
+        i = self._ingredient_by_id(self.tx_form.get("ma_nguyen_lieu", ""))
+        if not i:
+            return ""
+        days = gl.shelf_life_days(i.get("danh_muc"))
+        return f"Gợi ý theo loại “{i.get('danh_muc') or 'khác'}”: khoảng {days} ngày. Sửa lại theo ngày in trên bao bì."
+
+    async def _create_batch(self, client: httpx.AsyncClient, ingredient_id: int, qty: float, expiry: str, price_raw: typing.Any, lot: str = "") -> httpx.Response:
+        """Nhập kho kèm hạn sử dụng = tạo lô mới (Backend tự cộng tồn và ghi giao dịch NHAP)."""
+        price = _f(str(price_raw or "0").replace(".", "").replace(",", "."))
+        return await client.post("/inventory/batches", json={
+            "ma_nguyen_lieu": int(ingredient_id),
+            "ma_lo_nha_cung_cap": lot or f"PNK-{datetime.now():%Y%m%d%H%M%S}",
+            "so_luong_nhap": qty,
+            "han_su_dung": expiry or None,
+            "don_gia_nhap": max(price, 0.0),
+        })
 
     async def save_transaction(self):
         f = self.tx_form
@@ -1261,6 +1381,19 @@ class State(rx.State):
             return rx.toast.error("Số lượng phải là số.")
         if qty <= 0 or not f.get("ma_nguyen_lieu"):
             return rx.toast.error("Chọn nguyên liệu và nhập số lượng lớn hơn 0.")
+        if f.get("loai_giao_dich", "NHAP") == "NHAP":
+            expiry = f.get("han_su_dung") or self._suggest_expiry_for(f["ma_nguyen_lieu"])
+            if expiry and expiry < date.today().isoformat():
+                return rx.toast.error("Ngày hết hạn đã qua. Kiểm tra lại ngày in trên bao bì.")
+            try:
+                async with self._client() as client:
+                    res = await self._create_batch(client, int(f["ma_nguyen_lieu"]), qty, expiry, f.get("don_gia_nhap"), f.get("ma_lo", "").strip())
+                if res.status_code in (200, 201):
+                    self.tx_dialog_open = False
+                    return [rx.toast.success(f"Đã nhập kho, hạn sử dụng {fmt_date(expiry)}."), State.load_inventory]
+                return rx.toast.error(f"Nhập kho thất bại: {res.text[:200]}")
+            except Exception as e:
+                return rx.toast.error(f"Lỗi kết nối: {e}")
         payload = {
             "ma_nguyen_lieu": int(f["ma_nguyen_lieu"]),
             "loai_giao_dich": f.get("loai_giao_dich", "NHAP"),
@@ -1350,7 +1483,7 @@ class State(rx.State):
                 "score": fmt_num(s.get("diem_tong_hop_mcdm"), 1),
                 "total_raw": order_qty * _f(s.get("don_gia")),
                 "total": fmt_money(order_qty * _f(s.get("don_gia"))),
-                "moq_note": f"Áp dụng MOQ {fmt_num(moq)} {unit}" if qty < moq else "",
+                "moq_note": f"Áp dụng mua tối thiểu {fmt_num(moq)} {unit}" if qty < moq else "",
             })
         return cards
 
@@ -1366,9 +1499,9 @@ class State(rx.State):
         if prices[0] == min(prices):
             reasons.append("đơn giá thấp nhất")
         reasons.append(f"giao trong {best['lead']}")
-        reasons.append(f"MOQ {best['moq']}")
+        reasons.append(f"mua tối thiểu {best['moq']}")
         line1 = (
-            f"Điểm tổng hợp MCDM {best['score']}/100: {', '.join(reasons)}. "
+            f"Điểm tổng hợp {best['score']}/100: {', '.join(reasons)}. "
             f"Phù hợp với nhu cầu bổ sung {fmt_num(self._qty())} {self.compare_unit} {short_name(str(self.compare_result.get('ten_nguyen_lieu', '')))}."
         )
         if others:
@@ -1394,14 +1527,45 @@ class State(rx.State):
                 "lead": f"{int(_f(s.get('thoi_gian_giao_du_kien')))} ngày",
                 "rating": f"{fmt_num(s.get('diem_uy_tin'), 1)} / 5",
                 "quality": f"{fmt_num(s.get('diem_chat_luong'), 1)} / 5",
-                "n_quotes": f"{len(s.get('quotations', []))} báo giá",
+                "n_quotes": f"{len(s.get('quotations', []))} báo giá" if s.get("quotations") else "Chưa có báo giá",
+                "has_quote": bool(s.get("quotations")),
+                "quote_items": ", ".join(short_name(q.get("ten_nguyen_lieu") or "") for q in (s.get("quotations") or [])[:3])
+                + (f" +{len(s.get('quotations')) - 3}" if len(s.get("quotations") or []) > 3 else ""),
                 "active": bool(s.get("trang_thai", True)),
             }
             for s in self.suppliers
         ]
 
+    @rx.var
+    def suppliers_without_quote(self) -> int:
+        return sum(1 for s in self.suppliers if not s.get("quotations"))
+
     def open_supplier_dialog(self):
-        self.supplier_form = {"ten_nha_cung_cap": "", "nguoi_lien_he": "", "sdt": "", "email": "", "dia_chi": "", "thoi_gian_giao_du_kien": "2", "diem_uy_tin": "4.5"}
+        self.supplier_edit_id = 0
+        self.supplier_form = {"ten_nha_cung_cap": "", "nguoi_lien_he": "", "sdt": "", "email": "", "dia_chi": "", "thoi_gian_giao_du_kien": "2", "diem_uy_tin": "4.5", "diem_chat_luong": "4.5"}
+        self.supplier_quotes = [{"ma_nguyen_lieu": "", "don_gia": "", "moq": "1", "locked": ""}]
+        self.supplier_dialog_open = True
+
+    def open_edit_supplier(self, supplier_id: int):
+        s = next((x for x in self.suppliers if int(_f(x.get("ma_nha_cung_cap"))) == int(supplier_id)), None)
+        if not s:
+            return
+        self.supplier_edit_id = int(supplier_id)
+        self.supplier_form = {
+            "ten_nha_cung_cap": str(s.get("ten_nha_cung_cap", "")),
+            "nguoi_lien_he": str(s.get("nguoi_lien_he") or ""),
+            "sdt": str(s.get("sdt") or ""),
+            "email": str(s.get("email") or ""),
+            "dia_chi": str(s.get("dia_chi") or ""),
+            "thoi_gian_giao_du_kien": str(int(_f(s.get("thoi_gian_giao_du_kien")) or 2)),
+            "diem_uy_tin": _fmt_input_num(s.get("diem_uy_tin") or 4.5),
+            "diem_chat_luong": _fmt_input_num(s.get("diem_chat_luong") or 4.5),
+        }
+        # báo giá đã có: khóa ô nguyên liệu (Backend cập nhật theo cặp NCC + nguyên liệu)
+        self.supplier_quotes = [
+            {"ma_nguyen_lieu": str(q.get("ma_nguyen_lieu")), "don_gia": fmt_num(q.get("don_gia"), 0), "moq": _fmt_input_num(q.get("so_luong_dat_toi_thieu") or 1), "locked": "1"}
+            for q in (s.get("quotations") or [])
+        ] or [{"ma_nguyen_lieu": "", "don_gia": "", "moq": "1", "locked": ""}]
         self.supplier_dialog_open = True
 
     def set_supplier_dialog_open(self, val: bool):
@@ -1410,32 +1574,102 @@ class State(rx.State):
     def set_supplier_field(self, field: str, val: str):
         self.supplier_form = {**self.supplier_form, field: val}
 
+    def add_supplier_quote(self):
+        self.supplier_quotes = [*self.supplier_quotes, {"ma_nguyen_lieu": "", "don_gia": "", "moq": "1", "locked": ""}]
+
+    def remove_supplier_quote(self, idx: int):
+        rows = list(self.supplier_quotes)
+        if 0 <= int(idx) < len(rows) and not rows[int(idx)].get("locked"):
+            rows.pop(int(idx))
+        self.supplier_quotes = rows or [{"ma_nguyen_lieu": "", "don_gia": "", "moq": "1", "locked": ""}]
+
+    def set_supplier_quote_field(self, idx: int, field: str, val: str):
+        rows = [dict(r) for r in self.supplier_quotes]
+        if 0 <= int(idx) < len(rows):
+            rows[int(idx)][field] = val
+        self.supplier_quotes = rows
+
+    @rx.var
+    def supplier_quote_rows(self) -> list[dict[str, str]]:
+        units = {str(i.get("ma_nguyen_lieu")): str(i.get("don_vi_tinh", "")) for i in self.ingredients}
+        return [{**r, "idx": str(i), "unit": units.get(r.get("ma_nguyen_lieu", ""), "")} for i, r in enumerate(self.supplier_quotes)]
+
     async def save_supplier(self):
         f = self.supplier_form
         if not f.get("ten_nha_cung_cap", "").strip():
-            return rx.toast.error("Vui lòng nhập tên nhà cung cấp.")
+            yield rx.toast.error("Vui lòng nhập tên nhà cung cấp.")
+            return
         try:
+            lead = int(f.get("thoi_gian_giao_du_kien") or 2)
             payload = {
                 "ten_nha_cung_cap": f["ten_nha_cung_cap"].strip(),
                 "nguoi_lien_he": f.get("nguoi_lien_he") or None,
                 "sdt": f.get("sdt") or None,
                 "email": f.get("email") or None,
                 "dia_chi": f.get("dia_chi") or None,
-                "thoi_gian_giao_du_kien": int(f.get("thoi_gian_giao_du_kien") or 2),
+                "thoi_gian_giao_du_kien": lead,
                 "diem_uy_tin": float(str(f.get("diem_uy_tin") or 4.5).replace(",", ".")),
+                "diem_chat_luong": float(str(f.get("diem_chat_luong") or 4.5).replace(",", ".")),
             }
         except ValueError:
-            return rx.toast.error("Thời gian giao và điểm uy tín phải là số.")
+            yield rx.toast.error("Thời gian giao và các ô điểm phải là số.")
+            return
+        if not (1 <= payload["diem_uy_tin"] <= 5 and 1 <= payload["diem_chat_luong"] <= 5):
+            yield rx.toast.error("Điểm uy tín và chất lượng nằm trong khoảng 1 đến 5.")
+            return
+        # Kiểm tra báo giá trước khi gửi
+        quotes, seen = [], set()
+        for n, q in enumerate(self.supplier_quotes, start=1):
+            iid, raw_price = q.get("ma_nguyen_lieu", ""), str(q.get("don_gia", "")).strip()
+            if not iid and not raw_price:
+                continue
+            price = _f(raw_price.replace(".", "").replace(",", "")) if raw_price else 0
+            moq = _f(str(q.get("moq") or "1").replace(",", "."))
+            if not iid:
+                yield rx.toast.error(f"Báo giá dòng {n}: chọn nguyên liệu.")
+                return
+            if price <= 0:
+                yield rx.toast.error(f"Báo giá dòng {n}: đơn giá phải lớn hơn 0.")
+                return
+            if moq <= 0:
+                yield rx.toast.error(f"Báo giá dòng {n}: mua tối thiểu phải lớn hơn 0.")
+                return
+            if iid in seen:
+                yield rx.toast.error(f"Báo giá dòng {n}: nguyên liệu bị lặp.")
+                return
+            seen.add(iid)
+            quotes.append({"ma_nguyen_lieu": int(iid), "don_gia": price, "so_luong_dat_toi_thieu": moq, "thoi_gian_giao_hang": lead})
+        self.supplier_saving = True
+        yield
         try:
             async with self._client() as client:
-                res = await client.post("/suppliers", json=payload)
-            if res.status_code in (200, 201):
-                self.supplier_dialog_open = False
-                self.active_tab_suppliers = "danh-ba"
-                return [rx.toast.success("Đã thêm nhà cung cấp."), State.load_suppliers]
-            return rx.toast.error(f"Thêm thất bại: {res.text[:200]}")
+                if self.supplier_edit_id:
+                    res = await client.put(f"/suppliers/{self.supplier_edit_id}", json=payload)
+                else:
+                    res = await client.post("/suppliers", json=payload)
+                if res.status_code not in (200, 201):
+                    yield rx.toast.error(f"Lưu nhà cung cấp thất bại: {res.text[:200]}")
+                    return
+                sid = int(_f((res.json() or {}).get("ma_nha_cung_cap")) or self.supplier_edit_id)
+                failed = 0
+                for q in quotes:
+                    r = await client.post("/suppliers/quotations", json={"ma_nha_cung_cap": sid, **q})
+                    if r.status_code not in (200, 201):
+                        failed += 1
+            self.supplier_dialog_open = False
+            self.active_tab_suppliers = "danh-ba"
+            verb = "Đã cập nhật" if self.supplier_edit_id else "Đã thêm"
+            if failed:
+                yield rx.toast.warning(f"{verb} nhà cung cấp nhưng {failed} báo giá chưa lưu được.")
+            elif not quotes:
+                yield rx.toast.warning(f"{verb} nhà cung cấp. Chưa có báo giá nên nhà cung cấp này chưa được đưa vào so sánh.")
+            else:
+                yield rx.toast.success(f"{verb} nhà cung cấp kèm {len(quotes)} báo giá.")
+            yield State.load_suppliers
         except Exception as e:
-            return rx.toast.error(f"Lỗi kết nối: {e}")
+            yield rx.toast.error(f"Lỗi kết nối: {e}")
+        finally:
+            self.supplier_saving = False
 
     # ==========================================
     # TUẦN 7 · KẾ HOẠCH BỔ SUNG (ROP, SAFETY STOCK, NCC ĐƯỢC CHỌN)
@@ -1565,7 +1799,7 @@ class State(rx.State):
                 if self._is_missing_route(res):
                     # Backend chưa có API tạo phiếu cho 1 nguyên liệu: dùng AI quét toàn bộ nguyên liệu dưới ROP
                     res = await client.post("/proposals/generate-ai")
-                    note = " (AI gộp chung các nguyên liệu đang dưới ROP vào cùng phiếu)"
+                    note = " (AI gộp chung các nguyên liệu đang dưới mức cần đặt thêm vào cùng phiếu)"
             if res.status_code in (200, 201):
                 pid = res.json().get("ma_phieu_de_xuat")
                 if self._allowed("/proposals/[ma_phieu]") and pid:

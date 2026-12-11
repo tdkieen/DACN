@@ -6,13 +6,16 @@ from frontend.state import State
 # (khóa trang, nhãn, icon, đường dẫn) – đúng thứ tự menu trong Figma
 NAV_ITEMS = [
     ("dashboard", "Tổng quan", "layout-grid", "/dashboard"),
+    ("ban-hang", "Bán hàng", "receipt-text", "/ban-hang"),
     ("inventory", "Quản lý kho", "box", "/inventory"),
+    ("menu", "Thực đơn", "coffee", "/menu"),
     ("forecast", "Dự báo nhu cầu", "chart-line", "/forecast"),
     ("suppliers", "Nhà cung cấp", "truck", "/suppliers"),
     ("ai-agent", "Trợ lý AI", "sparkles", "/ai-agent"),
     ("proposals", "Đề xuất mua hàng", "file-text", "/proposals"),
     ("orders", "Đơn mua hàng", "shopping-cart", "/orders"),
     ("history", "Lịch sử duyệt", "clock", "/history"),
+    ("settings", "Cài đặt", "settings", "/settings"),
 ]
 
 PAGE_LABELS = {key: label for key, label, _, _ in NAV_ITEMS}
@@ -84,8 +87,8 @@ def sidebar(active_page: str = "dashboard") -> rx.Component:
         rx.box(
             rx.hstack(
                 rx.vstack(
-                    rx.text("Cà phê · Chi nhánh 01", font_size="12px", font_weight="600", color="#FFFFFF", white_space="nowrap"),
-                    rx.text("Thành phố Hồ Chí Minh", font_size="10.5px", color=t.NAVY_MUTED, white_space="nowrap"),
+                    rx.text(State.store_title, font_size="12px", font_weight="600", color="#FFFFFF", white_space="nowrap", overflow="hidden", text_overflow="ellipsis", max_width="150px"),
+                    rx.text(State.store_address, font_size="10.5px", color=t.NAVY_MUTED, white_space="nowrap", overflow="hidden", text_overflow="ellipsis", max_width="150px"),
                     spacing="0",
                     gap="5px",
                     align_items="start",

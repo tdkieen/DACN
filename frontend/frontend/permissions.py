@@ -29,6 +29,9 @@ PAGE_ACCESS = {
     "/history": {"QUAN_LY", "ADMIN"},
     "/orders": {"QUAN_LY", "NHAN_VIEN_KHO", "ADMIN"},   # Tuần 8 + 10: đơn mua hàng, nhận hàng
     "/ai-agent": {"QUAN_LY", "ADMIN"},                  # Tuần 9: AI Procurement Agent
+    "/menu": {"QUAN_LY", "ADMIN"},                      # Thực đơn & công thức (BOM)
+    "/ban-hang": {"QUAN_LY", "NHAN_VIEN_KHO", "ADMIN"},  # Bán hàng: chatbox + nhập nhanh
+    "/settings": {"QUAN_LY", "ADMIN"},                  # Cài đặt: thông tin quán, tài khoản nhân viên
 }
 
 # Trang đầu tiên sau khi đăng nhập

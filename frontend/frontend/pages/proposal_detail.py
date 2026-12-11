@@ -264,7 +264,7 @@ def checks() -> rx.Component:
     return ui.card(
         rx.text("Kiểm tra trước phê duyệt", font_size="16px", font_weight="600", color=t.INK),
         rx.vstack(
-            rx.text("✓  Đáp ứng MOQ nhà cung cấp", font_size="13px", color=t.PRIMARY, white_space="pre"),
+            rx.text("✓  Đủ số lượng mua tối thiểu của nhà cung cấp", font_size="13px", color=t.PRIMARY, white_space="pre"),
             rx.text("✓  Đã tính hàng đang về", font_size="13px", color=t.PRIMARY, white_space="pre"),
             rx.text("✓  Duy trì mức tồn an toàn", font_size="13px", color=t.PRIMARY, white_space="pre"),
             spacing="0",

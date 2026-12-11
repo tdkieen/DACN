@@ -189,6 +189,8 @@ def input_style() -> dict:
 
 def table_header(columns: list[tuple[str, str]], **props) -> rx.Component:
     """Hàng tiêu đề bảng nền xám nhạt cao 39px. columns = [(tên cột, độ rộng CSS)]."""
+    if any(str(name).startswith("term:") for name, _ in columns):
+        return table_header_terms(columns, **props)
     style = dict(
         width="100%",
         min_width="fit-content",
@@ -316,12 +318,61 @@ def guardrail(title, body, action: rx.Component | None = None, **props) -> rx.Co
 
 def info_row(label, value, **props) -> rx.Component:
     return rx.hstack(
-        rx.text(label, font_size="14px", color=t.TEXT),
+        label if isinstance(label, rx.Component) else rx.text(label, font_size="14px", color=t.TEXT),
         rx.spacer(),
         rx.text(value, **{**dict(font_size="14px", font_weight="600", color=t.INK, text_align="right"), **props}),
         width="100%",
         align="center",
     )
+
+
+def info_tip(key: str, size: int = 13, color: str = t.SUBTLE) -> rx.Component:
+    """Biểu tượng ⓘ: rê chuột (hoặc chạm) để xem giải thích thuật ngữ trong frontend/glossary.py."""
+    from frontend import glossary as gl
+
+    return rx.tooltip(
+        rx.box(
+            rx.icon("info", size=size, color=color),
+            display="inline-flex",
+            align_items="center",
+            cursor="help",
+            aria_label=f"Giải thích: {gl.label(key)}",
+            tab_index=0,
+        ),
+        content=gl.explain(key),
+        max_width="320px",
+    )
+
+
+def term(key: str, **props) -> rx.Component:
+    """Nhãn thuật ngữ dễ hiểu kèm ⓘ (VD: 'Mức cần đặt thêm ⓘ' thay cho 'ROP')."""
+    from frontend import glossary as gl
+
+    style = dict(font_size="12px", font_weight="600", color=t.MUTED)
+    style.update(props)
+    return rx.hstack(rx.text(gl.label(key), **style), info_tip(key), align="center", gap="4px", spacing="0", display="inline-flex")
+
+
+def table_header_terms(columns: list[tuple[str, str]], **props) -> rx.Component:
+    """Như table_header nhưng tên cột dạng 'term:rop' sẽ hiện nhãn dễ hiểu kèm ⓘ."""
+    style = dict(
+        width="100%",
+        min_width="fit-content",
+        height="39px",
+        align="center",
+        padding_x="15px",
+        background=t.SURFACE_MUTED,
+        border_radius=t.RADIUS_SM,
+        spacing="0",
+    )
+    style.update(props)
+    cells = []
+    for name, w in columns:
+        if name.startswith("term:"):
+            cells.append(rx.box(term(name[5:]), width=w, flex_shrink="0"))
+        else:
+            cells.append(rx.text(name, width=w, flex_shrink="0", font_size="12px", font_weight="600", color=t.MUTED))
+    return rx.hstack(*cells, **style)
 
 
 def divider(**props) -> rx.Component:

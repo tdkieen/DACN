@@ -6,6 +6,7 @@ from frontend import theme as t
 from frontend.components import ui
 from frontend.components.header import layout
 from frontend.state import State
+from frontend.state_setup import SettingsState
 
 
 def forecast_ingredient_select(width: str = "272px") -> rx.Component:
@@ -123,7 +124,7 @@ def summary_card() -> rx.Component:
         ),
         rx.vstack(
             rx.text(State.forecast_note, font_size="13px", font_weight="600", color=t.PRIMARY),
-            rx.text("Cân nhắc lead time khi đặt hàng.", font_size="12px", color=t.MUTED),
+            rx.text("Cân nhắc thời gian giao của nhà cung cấp khi đặt hàng.", font_size="12px", color=t.MUTED),
             spacing="0",
             gap="10px",
             align_items="start",
@@ -169,6 +170,112 @@ def replenishment() -> rx.Component:
     )
 
 
+def mode_card() -> rx.Component:
+    """Cho biết dự báo đang dùng mô hình học máy hay số ly ước lượng (quán mới chưa đủ dữ liệu)."""
+    return ui.card(
+        rx.hstack(
+            rx.vstack(
+                rx.hstack(
+                    rx.text("Chế độ dự báo", font_size="14px", font_weight="600", color=t.INK),
+                    ui.info_tip("uoc_luong"),
+                    ui.pill(State.forecast_mode_label, tone=State.forecast_mode_tone, border_radius="4px", font_size="11px"),
+                    align="center",
+                    gap="8px",
+                ),
+                rx.text(
+                    "Dữ liệu bán hàng: " + State.forecast_data_progress,
+                    font_size="12px",
+                    color=t.MUTED,
+                ),
+                spacing="0",
+                gap="6px",
+                align_items="start",
+            ),
+            rx.spacer(),
+            rx.box(
+                rx.progress(value=State.forecast_data_pct, max=100, width="100%"),
+                width=rx.breakpoints(initial="100%", md="280px"),
+            ),
+            width="100%",
+            align="center",
+            wrap="wrap",
+            gap="14px",
+        ),
+        padding="14px 20px",
+        margin_bottom="20px",
+    )
+
+
+def estimate_row(r) -> rx.Component:
+    return rx.hstack(
+        rx.text(r["ten_mon"], font_size="13px", color=t.INK, flex="1", min_width="0"),
+        rx.input(
+            value=r["so_ly"],
+            on_change=lambda v: SettingsState.set_est_value(r["ma_mon"], v),
+            placeholder="0",
+            input_mode="decimal",
+            width="110px",
+            text_align="right",
+        ),
+        rx.text("ly/ngày", font_size="12px", color=t.MUTED, width="56px"),
+        width="100%",
+        align="center",
+        padding_y="6px",
+        border_bottom=f"1px solid {t.BORDER}",
+    )
+
+
+def estimate_card() -> rx.Component:
+    S = SettingsState
+    return ui.card(
+        rx.hstack(
+            rx.vstack(
+                rx.text("Số ly ước lượng mỗi ngày", font_size="16px", font_weight="600", color=t.INK),
+                rx.text(
+                    "Quán mới chưa đủ dữ liệu bán hàng thì nhập số ly bạn đoán bán được mỗi ngày. "
+                    "Hệ thống dùng số này để tính nguyên liệu cần mua cho tới khi đủ dữ liệu thật.",
+                    font_size="12px",
+                    color=t.MUTED,
+                ),
+                spacing="0",
+                gap="6px",
+                align_items="start",
+                flex="1",
+            ),
+            rx.cond(S.est_source == "local", ui.pill("Chỉ lưu trên giao diện", tone="warning", border_radius="4px", font_size="11px"), rx.fragment()),
+            width="100%",
+            align="start",
+            gap="12px",
+        ),
+        rx.cond(
+            S.est_rows.length() > 0,
+            rx.vstack(
+                rx.foreach(S.est_rows, estimate_row),
+                spacing="0",
+                width="100%",
+                margin_top="12px",
+                max_height="320px",
+                overflow_y="auto",
+            ),
+            ui.empty_state("Chưa có món nào trong thực đơn. Thêm món ở trang Thực đơn trước.", "coffee"),
+        ),
+        rx.hstack(
+            rx.text("Tổng: " + S.est_total, font_size="13px", font_weight="600", color=t.INK),
+            rx.spacer(),
+            ui.primary_button(
+                rx.cond(S.est_saving, "Đang lưu…", "Lưu số ly ước lượng"),
+                on_click=S.save_estimates,
+                disabled=S.est_saving,
+            ),
+            width="100%",
+            align="center",
+            margin_top="14px",
+        ),
+        padding="18px 22px",
+        margin_bottom="20px",
+    )
+
+
 def forecast_page() -> rx.Component:
     return layout(
         rx.vstack(
@@ -177,6 +284,7 @@ def forecast_page() -> rx.Component:
                 "Ước tính nhu cầu nguyên liệu cho 7 ngày tiếp theo.",
                 ui.primary_button("Xuất báo cáo", on_click=State.export_forecast, width="180px", justify_content="flex-start"),
             ),
+            mode_card(),
             filters(),
             rx.grid(
                 chart_card(),
@@ -187,6 +295,7 @@ def forecast_page() -> rx.Component:
                 margin_bottom="20px",
             ),
             replenishment(),
+            estimate_card(),
             ui.guardrail(
                 "Dự báo hỗ trợ quyết định, không thay thế phê duyệt.",
                 "AI sử dụng nhu cầu dự báo, tồn kho và báo giá để soạn đề xuất. Quản lý kiểm tra số lượng trước khi duyệt.",

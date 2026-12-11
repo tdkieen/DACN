@@ -118,9 +118,9 @@ def request_card() -> rx.Component:
 def running_card() -> rx.Component:
     """Trong lúc chờ: hiển thị các bước Agent sẽ đi qua để người dùng biết hệ thống đang làm gì."""
     steps = [
-        "Đọc cảnh báo tồn kho (ROP, lô sắp hết hạn)",
+        "Đọc cảnh báo tồn kho (mức cần đặt thêm, lô sắp hết hạn)",
         "Đọc dự báo nhu cầu 7 ngày từ mô hình ML",
-        "Chấm điểm nhà cung cấp bằng MCDM",
+        "Chấm điểm tổng hợp cho nhà cung cấp",
         "Tổng hợp lý do và tạo phiếu Chờ duyệt",
     ]
     return ui.card(
@@ -525,7 +525,7 @@ def safety_summary_card() -> rx.Component:
             margin_top="12px",
         ),
         rx.vstack(
-            rx.text("• 3 tầng AI: Dự báo ML → ROP/MCDM → Gemini Agent", font_size="12.5px", color=t.TEXT),
+            rx.text("• 3 tầng AI: Dự báo ML → Mức cần đặt thêm & điểm tổng hợp NCC → Gemini Agent", font_size="12.5px", color=t.TEXT),
             rx.text("• 4 tool an toàn: đọc tồn kho, dự báo, báo giá, lập phiếu", font_size="12.5px", color=t.TEXT),
             rx.text("✕ Không có tool tự đặt hàng, gửi đơn hay thanh toán", font_size="12.5px", font_weight="600", color=t.DANGER),
             spacing="0",
