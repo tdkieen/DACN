@@ -2,14 +2,16 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from typing import List, Optional
 
+from app.api.deps import require_roles
 from app.core.database import get_db
+from app.models.user import User
 from app.schemas.supplier import (
     SupplierCreate, SupplierUpdate, SupplierOut,
     SupplierQuotationCreate, SupplierQuotationOut,
     SupplierCompareResult
 )
 from app.services.supplier_service import (
-    get_suppliers, get_supplier_by_id, create_supplier, update_supplier,
+    get_suppliers, get_supplier_by_id, create_supplier, update_supplier, delete_supplier,
     create_or_update_quotation, evaluate_suppliers_mcdm
 )
 
@@ -45,28 +47,53 @@ def read_supplier(
 @router.post("", response_model=SupplierOut, status_code=201, summary="Tạo mới nhà cung cấp")
 def add_supplier(
     data: SupplierCreate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("QUAN_LY", "NHAN_VIEN_KHO", "ADMIN")),
 ):
-    s = create_supplier(db, data)
+    try:
+        s = create_supplier(db, data)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     return get_supplier_by_id(db, s.ma_nha_cung_cap)
 
 @router.put("/{supplier_id}", response_model=SupplierOut, summary="Cập nhật thông tin nhà cung cấp")
 def edit_supplier(
     supplier_id: int,
     data: SupplierUpdate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("QUAN_LY", "NHAN_VIEN_KHO", "ADMIN")),
 ):
-    updated = update_supplier(db, supplier_id, data)
+    try:
+        updated = update_supplier(db, supplier_id, data)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     if not updated:
         raise HTTPException(status_code=404, detail="Không tìm thấy nhà cung cấp để cập nhật")
     return get_supplier_by_id(db, supplier_id)
 
+@router.delete("/{supplier_id}", summary="Ngừng hợp tác (xóa mềm) nhà cung cấp (QUAN_LY / ADMIN)")
+def remove_supplier(
+    supplier_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("QUAN_LY", "ADMIN")),
+):
+    success = delete_supplier(db, supplier_id)
+    if not success:
+        raise HTTPException(status_code=404, detail="Không tìm thấy nhà cung cấp")
+    return {"message": "Đã ngừng hợp tác với nhà cung cấp thành công"}
+
 @router.post("/quotations", response_model=SupplierQuotationOut, summary="Cập nhật hoặc thêm báo giá nguyên liệu cho NCC")
 def set_quotation(
     data: SupplierQuotationCreate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("QUAN_LY", "NHAN_VIEN_KHO", "ADMIN")),
 ):
-    q = create_or_update_quotation(db, data)
+    try:
+        q = create_or_update_quotation(db, data)
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     return SupplierQuotationOut(
         ma_nha_cung_cap=q.ma_nha_cung_cap,
         ma_nguyen_lieu=q.ma_nguyen_lieu,

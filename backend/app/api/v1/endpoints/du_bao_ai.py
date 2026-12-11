@@ -2,20 +2,26 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from typing import List, Optional
 
+from app.api.deps import require_roles
 from app.core.database import get_db
+from app.models.user import User
 from app.schemas.du_bao_ai import (
     BaoCaoTongQuanDuBaoAIOut,
     ChiTietDuBaoNguyenLieuOut,
     DuBao7NgayNguyenLieuOut,
     KetQuaSoSanhMoHinhOut,
     LanChayMoHinhOut,
+    PhanHoiSoLyUocLuongOut,
+    YeuCauCapNhatSoLyUocLuong,
 )
 from app.services.dich_vu_du_bao_ai import (
+    cap_nhat_so_ly_uoc_luong,
     chay_huan_luyen_va_du_bao_ai,
     lay_bang_so_sanh_mo_hinh,
     lay_chi_tiet_du_bao_nguyen_lieu,
     lay_du_bao_7_ngay_tat_ca,
     lay_lich_su_huan_luyen,
+    lay_so_ly_uoc_luong,
     lay_tong_quan_du_bao_ai,
 )
 
@@ -100,3 +106,28 @@ def doc_lich_su_huan_luyen(
     db: Session = Depends(get_db),
 ):
     return lay_lich_su_huan_luyen(db, gioi_han=gioi_han)
+
+
+@router.get(
+    "/so-ly-uoc-luong",
+    response_model=PhanHoiSoLyUocLuongOut,
+    summary="Lấy số ly ước lượng mỗi ngày theo món (dùng cho quán mới chưa đủ 42 ngày dữ liệu)",
+)
+def doc_so_ly_uoc_luong(db: Session = Depends(get_db)):
+    return lay_so_ly_uoc_luong(db)
+
+
+@router.put(
+    "/so-ly-uoc-luong",
+    response_model=PhanHoiSoLyUocLuongOut,
+    summary="Lưu số ly ước lượng mỗi ngày theo món và tự động cập nhật dự báo nguyên liệu mới (QUAN_LY / ADMIN)",
+)
+def luu_so_ly_uoc_luong(
+    du_lieu: YeuCauCapNhatSoLyUocLuong,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("QUAN_LY", "ADMIN")),
+):
+    try:
+        return cap_nhat_so_ly_uoc_luong(db, du_lieu)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))

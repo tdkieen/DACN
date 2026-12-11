@@ -1,3 +1,4 @@
+import math
 from sqlalchemy.orm import Session
 from typing import Any, Dict, List, Optional
 from datetime import datetime
@@ -90,7 +91,19 @@ def get_supplier_by_id(db: Session, supplier_id: int) -> Optional[SupplierOut]:
     )
 
 def create_supplier(db: Session, data: SupplierCreate) -> Supplier:
-    s = Supplier(**data.model_dump())
+    ten = (data.ten_nha_cung_cap or "").strip()
+    if not ten:
+        raise ValueError("Tên nhà cung cấp không được để trống")
+    if data.thoi_gian_giao_du_kien < 1:
+        raise ValueError("Thời gian giao dự kiến phải từ 1 ngày trở lên")
+    if not (1.0 <= float(data.diem_uy_tin) <= 5.0):
+        raise ValueError("Điểm uy tín phải nằm trong khoảng 1 đến 5")
+    if not (1.0 <= float(data.diem_chat_luong) <= 5.0):
+        raise ValueError("Điểm chất lượng phải nằm trong khoảng 1 đến 5")
+
+    payload = data.model_dump()
+    payload["ten_nha_cung_cap"] = ten
+    s = Supplier(**payload)
     db.add(s)
     db.commit()
     db.refresh(s)
@@ -100,25 +113,69 @@ def update_supplier(db: Session, supplier_id: int, data: SupplierUpdate) -> Opti
     s = db.query(Supplier).filter(Supplier.ma_nha_cung_cap == supplier_id).first()
     if not s:
         return None
-    for k, v in data.model_dump(exclude_unset=True).items():
+    updates = data.model_dump(exclude_unset=True)
+    if "ten_nha_cung_cap" in updates and updates["ten_nha_cung_cap"] is not None:
+        ten = str(updates["ten_nha_cung_cap"]).strip()
+        if not ten:
+            raise ValueError("Tên nhà cung cấp không được để trống")
+        updates["ten_nha_cung_cap"] = ten
+    if "thoi_gian_giao_du_kien" in updates and updates["thoi_gian_giao_du_kien"] is not None:
+        if int(updates["thoi_gian_giao_du_kien"]) < 1:
+            raise ValueError("Thời gian giao dự kiến phải từ 1 ngày trở lên")
+    if "diem_uy_tin" in updates and updates["diem_uy_tin"] is not None:
+        if not (1.0 <= float(updates["diem_uy_tin"]) <= 5.0):
+            raise ValueError("Điểm uy tín phải nằm trong khoảng 1 đến 5")
+    if "diem_chat_luong" in updates and updates["diem_chat_luong"] is not None:
+        if not (1.0 <= float(updates["diem_chat_luong"]) <= 5.0):
+            raise ValueError("Điểm chất lượng phải nằm trong khoảng 1 đến 5")
+
+    for k, v in updates.items():
         setattr(s, k, v)
     db.commit()
     db.refresh(s)
     return s
 
+def delete_supplier(db: Session, supplier_id: int) -> bool:
+    s = db.query(Supplier).filter(Supplier.ma_nha_cung_cap == supplier_id).first()
+    if not s:
+        return False
+    s.trang_thai = False
+    db.commit()
+    return True
+
 def create_or_update_quotation(db: Session, data: SupplierQuotationCreate) -> SupplierQuotation:
+    if not math.isfinite(data.don_gia) or data.don_gia <= 0:
+        raise ValueError("Đơn giá báo giá phải lớn hơn 0")
+    if not math.isfinite(data.so_luong_dat_toi_thieu) or data.so_luong_dat_toi_thieu <= 0:
+        raise ValueError("Số lượng đặt tối thiểu (MOQ) phải lớn hơn 0")
+    if data.thoi_gian_giao_hang < 1:
+        raise ValueError("Thời gian giao hàng phải từ 1 ngày trở lên")
+
+    sup = db.query(Supplier).filter(Supplier.ma_nha_cung_cap == data.ma_nha_cung_cap).first()
+    if not sup:
+        raise LookupError(f"Không tìm thấy nhà cung cấp #{data.ma_nha_cung_cap}")
+    ing = db.query(Ingredient).filter(Ingredient.ma_nguyen_lieu == data.ma_nguyen_lieu).first()
+    if not ing:
+        raise LookupError(f"Không tìm thấy nguyên liệu #{data.ma_nguyen_lieu}")
+
     quotation = db.query(SupplierQuotation).filter(
         SupplierQuotation.ma_nha_cung_cap == data.ma_nha_cung_cap,
         SupplierQuotation.ma_nguyen_lieu == data.ma_nguyen_lieu
     ).first()
 
     if quotation:
-        quotation.don_gia = data.don_gia
-        quotation.so_luong_dat_toi_thieu = data.so_luong_dat_toi_thieu
-        quotation.thoi_gian_giao_hang = data.thoi_gian_giao_hang
+        quotation.don_gia = round(float(data.don_gia), 2)
+        quotation.so_luong_dat_toi_thieu = round(float(data.so_luong_dat_toi_thieu), 3)
+        quotation.thoi_gian_giao_hang = int(data.thoi_gian_giao_hang)
         quotation.ngay_cap_nhat_gia = datetime.now()
     else:
-        quotation = SupplierQuotation(**data.model_dump())
+        quotation = SupplierQuotation(
+            ma_nha_cung_cap=data.ma_nha_cung_cap,
+            ma_nguyen_lieu=data.ma_nguyen_lieu,
+            don_gia=round(float(data.don_gia), 2),
+            so_luong_dat_toi_thieu=round(float(data.so_luong_dat_toi_thieu), 3),
+            thoi_gian_giao_hang=int(data.thoi_gian_giao_hang),
+        )
         db.add(quotation)
 
     db.commit()

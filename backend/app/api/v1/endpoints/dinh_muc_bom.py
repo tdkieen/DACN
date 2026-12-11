@@ -2,9 +2,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from typing import List, Optional
 
+from app.api.deps import require_roles
 from app.core.database import get_db
+from app.models.user import User
 from app.schemas.dinh_muc_bom import (
     MonAnKemDinhMucBomOut,
+    YeuCauCapNhatTrangThaiMonAn,
     YeuCauLuuMonAnBom,
     YeuCauMoPhongBom,
     KetQuaMoPhongBom,
@@ -14,6 +17,8 @@ from app.schemas.dinh_muc_bom import (
     PhanHoiChuoiThoiGianNguyenLieu,
 )
 from app.services.dich_vu_dinh_muc_bom import (
+    DuplicatePosInvoiceError,
+    cap_nhat_trang_thai_mon_an,
     lay_thuc_don_kem_dinh_muc_bom,
     luu_mon_an_kem_dinh_muc_bom,
     mo_phong_boc_tach_bom,
@@ -45,16 +50,36 @@ def doc_thuc_don_kem_dinh_muc_bom(db: Session = Depends(get_db)):
 @router.post(
     "/thuc-don-bom",
     response_model=MonAnKemDinhMucBomOut,
-    summary="Tạo mới hoặc cập nhật món đồ uống kèm công thức định mức BOM",
+    summary="Tạo mới hoặc cập nhật món đồ uống kèm công thức định mức BOM (QUAN_LY / ADMIN)",
 )
 def cap_nhat_thuc_don_kem_dinh_muc_bom(
     du_lieu: YeuCauLuuMonAnBom,
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("QUAN_LY", "ADMIN")),
 ):
     try:
         return luu_mon_an_kem_dinh_muc_bom(db, du_lieu)
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.patch(
+    "/thuc-don-bom/{ma_mon}/trang-thai",
+    response_model=MonAnKemDinhMucBomOut,
+    summary="Ngừng bán hoặc mở bán lại món đồ uống trong thực đơn (QUAN_LY / ADMIN)",
+)
+def doi_trang_thai_mon_an(
+    ma_mon: int,
+    du_lieu: YeuCauCapNhatTrangThaiMonAn,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("QUAN_LY", "ADMIN")),
+):
+    try:
+        return cap_nhat_trang_thai_mon_an(db, ma_mon=ma_mon, trang_thai=du_lieu.trang_thai)
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
 
 
 @router.post(
@@ -82,14 +107,17 @@ def mo_phong_boc_tach_dinh_muc(
     "/hoa-don-pos",
     response_model=KetQuaMoPhongBom,
     status_code=201,
-    summary="Ghi nhận hóa đơn bán hàng tại quầy (POS), tự động bóc tách BOM và trừ kho lô hàng (hết hạn trước xuất trước)",
+    summary="Ghi nhận hóa đơn bán hàng tại quầy (POS), chống ghi trùng (409), tự động bóc tách BOM và trừ kho FEFO",
 )
 def tao_hoa_don_ban_hang_pos(
     du_lieu: YeuCauTaoHoaDonPos,
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("QUAN_LY", "NHAN_VIEN_KHO", "ADMIN")),
 ):
     try:
         return ghi_nhan_hoa_don_pos_va_tru_kho(db, du_lieu)
+    except DuplicatePosInvoiceError as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 

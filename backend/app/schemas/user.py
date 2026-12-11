@@ -11,6 +11,13 @@ class UserBase(BaseModel):
 class UserCreate(UserBase):
     mat_khau: str
 
+
+class UserUpdate(BaseModel):
+    ten_nguoi_dung: Optional[str] = None
+    vai_tro: Optional[str] = None
+    trang_thai: Optional[bool] = None
+    mat_khau: Optional[str] = None
+
 class UserLogin(BaseModel):
     email: str
     mat_khau: str

@@ -33,14 +33,16 @@ import random
 import statistics
 import time
 from collections import Counter, defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models.forecast import DemandForecast, KetQuaDanhGiaMoHinh, LanChayMoHinh
 from app.models.ingredient import Ingredient
-from app.models.recipe import TieuHaoNguyenLieuNgay
+from app.models.recipe import MenuItem, RecipeBOM, TieuHaoNguyenLieuNgay
+from app.models.store import UocLuongBanHang
 from app.schemas.du_bao_ai import (
     BaoCaoTongQuanDuBaoAIOut,
     ChanDoanChuoiThoiGianOut,
@@ -50,9 +52,20 @@ from app.schemas.du_bao_ai import (
     DuBao7NgayNguyenLieuOut,
     KetQuaSoSanhMoHinhOut,
     LanChayMoHinhOut,
+    PhanHoiSoLyUocLuongOut,
+    SoLyUocLuongItemOut,
     TongHopMoHinhToanCucOut,
+    YeuCauCapNhatSoLyUocLuong,
 )
-from app.services.dich_vu_dinh_muc_bom import chay_quy_trinh_boc_tach_bom
+from app.services.dich_vu_dinh_muc_bom import (
+    HE_SO_THU_TRONG_TUAN,
+    chay_quy_trinh_boc_tach_bom,
+    khoi_tao_thuc_don_va_dinh_muc_bom,
+)
+
+SO_NGAY_CAN_ML = 42
+PHUONG_PHAP_UOC_LUONG = {"UocLuong_BOM", "Ước tính tạm"}
+PHUONG_PHAP_KET_HOP = {"KetHop_UocLuong_ThucTe", "TrungBinh_ThucTe"}
 
 THU_MUC_DU_BAO_AI = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
@@ -1153,6 +1166,9 @@ def chay_huan_luyen_va_du_bao_ai(
                 ton_kho_hien_tai=ing.ton_kho_hien_tai,
                 muc_ton_an_toan=ing.muc_ton_an_toan,
                 mo_hinh_duoc_chon=best_m,
+                che_do_du_bao="ML",
+                so_ngay_du_lieu=r["split"]["n_total"],
+                so_ngay_can=SO_NGAY_CAN_ML,
                 test_mape=best_ev["test"]["mape"],
                 test_mae=best_ev["test"]["mae"],
                 cai_thien_so_voi_baseline_pct=best_ev["cai_thien_pct"],
@@ -1166,6 +1182,9 @@ def chay_huan_luyen_va_du_bao_ai(
     db.add_all(forecast_orms)
     db.commit()
     db.refresh(lan_chay)
+
+    # Bảo toàn dự báo ước lượng BOM cho các nguyên liệu mới (< 42 ngày dữ liệu)
+    cap_nhat_du_bao_uoc_luong_cho_nguyen_lieu_moi(db)
 
     ing_map = {i.ma_nguyen_lieu: i for i in ingredients}
     for row_orm in orm_eval_rows:
@@ -1330,6 +1349,7 @@ def lay_du_bao_7_ngay_tat_ca(
     }
 
     today = date.today()
+    days_by_ing = dem_so_ngay_du_lieu_theo_nguyen_lieu(db)
     results: List[DuBao7NgayNguyenLieuOut] = []
     for ing in ingredients:
         f_rows = (
@@ -1370,6 +1390,9 @@ def lay_du_bao_7_ngay_tat_ca(
         tong_7d = round(sum(p.so_luong_du_bao for p in points), 2)
         tb_ngay = round(tong_7d / len(points), 2) if points else 0.0
         peak_pt = max(points, key=lambda p: p.so_luong_du_bao)
+        so_ngay_dl = days_by_ing.get(ing.ma_nguyen_lieu, 0)
+        method_name = points[0].phuong_phap if points else (ev.ten_mo_hinh if ev else "Ensemble_HW_Ridge")
+        che_do = xac_dinh_che_do_du_bao(so_ngay_dl, phuong_phap=method_name)
 
         results.append(
             DuBao7NgayNguyenLieuOut(
@@ -1379,7 +1402,10 @@ def lay_du_bao_7_ngay_tat_ca(
                 don_vi_tinh=ing.don_vi_tinh,
                 ton_kho_hien_tai=ing.ton_kho_hien_tai,
                 muc_ton_an_toan=ing.muc_ton_an_toan,
-                mo_hinh_duoc_chon=ev.ten_mo_hinh if ev else points[0].phuong_phap,
+                mo_hinh_duoc_chon=ev.ten_mo_hinh if (ev and che_do == "ML") else method_name,
+                che_do_du_bao=che_do,
+                so_ngay_du_lieu=so_ngay_dl,
+                so_ngay_can=SO_NGAY_CAN_ML,
                 test_mape=ev.test_mape if ev else 0.0,
                 test_mae=ev.test_mae if ev else 0.0,
                 cai_thien_so_voi_baseline_pct=ev.cai_thien_so_voi_baseline_pct if ev else 0.0,
@@ -1528,3 +1554,235 @@ def kiem_tra_va_lam_moi_du_bao_ai(
         "da_lam_moi": da_lam_moi,
         "ngay_du_bao_moi_nhat": max_date.isoformat() if max_date else None,
     }
+
+
+# ==============================================================================
+# 7. CHẾ ĐỘ QUÁN MỚI (COLD-START): SỐ LY ƯỚC LƯỢNG & KẾT HỢP DỮ LIỆU THẬT (< 42 NGÀY)
+# ==============================================================================
+
+def dem_so_ngay_du_lieu_theo_nguyen_lieu(db: Session) -> Dict[int, int]:
+    """Đếm số ngày đã có dữ liệu tiêu hao thực tế (`tieu_hao_nguyen_lieu_ngay`) của từng nguyên liệu."""
+    rows = (
+        db.query(
+            TieuHaoNguyenLieuNgay.ma_nguyen_lieu,
+            func.count(func.distinct(TieuHaoNguyenLieuNgay.ngay)),
+        )
+        .group_by(TieuHaoNguyenLieuNgay.ma_nguyen_lieu)
+        .all()
+    )
+    return {int(ma_nl): int(cnt) for ma_nl, cnt in rows}
+
+
+def xac_dinh_che_do_du_bao(
+    so_ngay_du_lieu: int,
+    phuong_phap: str = "",
+    la_uoc_tinh: bool = False,
+) -> str:
+    """
+    Xác định chế độ dự báo theo lượng dữ liệu bán hàng thực tế:
+    - `ML`: đã đủ >= 42 ngày dữ liệu và đang dùng mô hình học máy chuỗi thời gian.
+    - `KET_HOP`: đã có từ 1 đến 41 ngày dữ liệu thực tế (kết hợp ước lượng + số bán thật).
+    - `UOC_LUONG`: quán mới / nguyên liệu mới chưa có dữ liệu bán hàng thật (0 ngày).
+    """
+    method = (phuong_phap or "").strip()
+    if so_ngay_du_lieu >= SO_NGAY_CAN_ML and not la_uoc_tinh and method not in PHUONG_PHAP_UOC_LUONG and method not in PHUONG_PHAP_KET_HOP:
+        return "ML"
+    if method in PHUONG_PHAP_KET_HOP or (1 <= so_ngay_du_lieu < SO_NGAY_CAN_ML and method != "Ước tính tạm"):
+        return "KET_HOP"
+    if so_ngay_du_lieu >= 1 and so_ngay_du_lieu < SO_NGAY_CAN_ML:
+        return "KET_HOP"
+    return "UOC_LUONG"
+
+
+def tinh_uoc_luong_tieu_hao_ngay_tu_bom(db: Session) -> Dict[int, float]:
+    """Quy đổi bảng `uoc_luong_ban_hang` (số ly/ngày mỗi món đang bán) sang nhu cầu tiêu hao nguyên liệu/ngày qua BOM."""
+    estimates = db.query(UocLuongBanHang).filter(UocLuongBanHang.so_ly_moi_ngay > 0).all()
+    if not estimates:
+        return {}
+    est_by_mon = {e.ma_mon: float(e.so_ly_moi_ngay) for e in estimates}
+
+    active_mon_ids = {
+        m.ma_mon
+        for m in db.query(MenuItem.ma_mon)
+        .filter(MenuItem.trang_thai == True, MenuItem.ma_mon.in_(list(est_by_mon.keys())))
+        .all()
+    }
+    if not active_mon_ids:
+        return {}
+
+    bom_rows = db.query(RecipeBOM).filter(RecipeBOM.ma_mon.in_(list(active_mon_ids))).all()
+    demand_by_ing: Dict[int, float] = defaultdict(float)
+    for b in bom_rows:
+        cups = est_by_mon.get(b.ma_mon, 0.0)
+        if cups > 0 and b.so_luong_tieu_hao > 0:
+            demand_by_ing[b.ma_nguyen_lieu] += cups * float(b.so_luong_tieu_hao)
+    return {ma_nl: round(val, 4) for ma_nl, val in demand_by_ing.items()}
+
+
+def _tinh_tb_tieu_hao_thuc_te_gan_nhat(db: Session, ma_nguyen_lieu: int, cua_so: int = 14) -> float:
+    rows = (
+        db.query(TieuHaoNguyenLieuNgay.so_luong_tieu_hao)
+        .filter(TieuHaoNguyenLieuNgay.ma_nguyen_lieu == ma_nguyen_lieu)
+        .order_by(TieuHaoNguyenLieuNgay.ngay.desc())
+        .limit(cua_so)
+        .all()
+    )
+    vals = [float(r[0]) for r in rows if r[0] is not None and r[0] >= 0]
+    return (sum(vals) / len(vals)) if vals else 0.0
+
+
+def cap_nhat_du_bao_uoc_luong_cho_nguyen_lieu_moi(
+    db: Session,
+    chan_troi_du_bao: int = 7,
+) -> int:
+    """
+    Tính và lưu dự báo 7 ngày vào `du_bao_nhu_cau` cho các nguyên liệu chưa đủ 42 ngày dữ liệu thực tế,
+    dựa trên số ly ước lượng quy đổi BOM (`UOC_LUONG`) hoặc kết hợp với số bán thật (`KET_HOP`).
+    Không ghi đè các nguyên liệu đã đủ >= 42 ngày dùng mô hình ML.
+    """
+    est_daily_map = tinh_uoc_luong_tieu_hao_ngay_tu_bom(db)
+    days_by_ing = dem_so_ngay_du_lieu_theo_nguyen_lieu(db)
+    active_ingredients = db.query(Ingredient).filter(Ingredient.trang_thai == True).all()
+
+    today = date.today()
+    avg_dow_factor = sum(HE_SO_THU_TRONG_TUAN.values()) / len(HE_SO_THU_TRONG_TUAN)
+    updated_count = 0
+
+    for ing in active_ingredients:
+        so_ngay_dl = days_by_ing.get(ing.ma_nguyen_lieu, 0)
+        if so_ngay_dl >= SO_NGAY_CAN_ML:
+            continue
+
+        est_daily = est_daily_map.get(ing.ma_nguyen_lieu, 0.0)
+        real_daily = _tinh_tb_tieu_hao_thuc_te_gan_nhat(db, ing.ma_nguyen_lieu) if so_ngay_dl > 0 else 0.0
+
+        if est_daily <= 0 and real_daily <= 0:
+            continue
+
+        if so_ngay_dl > 0 and est_daily > 0:
+            w_real = min(so_ngay_dl / float(SO_NGAY_CAN_ML), 0.85)
+            base_daily = w_real * real_daily + (1.0 - w_real) * est_daily
+            method_name = "KetHop_UocLuong_ThucTe"
+            confidence = round(0.75 + 0.15 * w_real, 2)
+        elif so_ngay_dl > 0 and real_daily > 0:
+            base_daily = real_daily
+            method_name = "TrungBinh_ThucTe"
+            confidence = round(0.72 + 0.15 * min(so_ngay_dl / float(SO_NGAY_CAN_ML), 1.0), 2)
+        else:
+            base_daily = est_daily
+            method_name = "UocLuong_BOM"
+            confidence = 0.75
+
+        la_don_vi_nguyen = (ing.don_vi_tinh or "").strip().lower() in ("cái", "ly", "chiếc")
+        precision = 0 if la_don_vi_nguyen else 2
+
+        db.query(DemandForecast).filter(
+            DemandForecast.ma_nguyen_lieu == ing.ma_nguyen_lieu,
+            DemandForecast.ngay_du_bao >= today,
+        ).delete(synchronize_session=False)
+
+        for d in range(1, chan_troi_du_bao + 1):
+            day_target = today + timedelta(days=d)
+            season_ratio = HE_SO_THU_TRONG_TUAN.get(day_target.weekday(), 1.0) / avg_dow_factor
+            qty = max(0.0, round(base_daily * season_ratio, precision))
+            db.add(
+                DemandForecast(
+                    ma_nguyen_lieu=ing.ma_nguyen_lieu,
+                    ngay_du_bao=day_target,
+                    so_luong_du_bao=float(qty),
+                    do_tin_cay=confidence,
+                    phuong_phap=method_name,
+                )
+            )
+        updated_count += 1
+
+    if updated_count > 0:
+        db.commit()
+    return updated_count
+
+
+def _tong_hop_so_ngay_toan_quan(db: Session) -> Tuple[int, str]:
+    """Tính số ngày bán hàng thực tế toàn quán (theo bảng `tieu_hao_nguyen_lieu_ngay`) và chế độ dự báo chung."""
+    so_ngay = db.query(func.count(func.distinct(TieuHaoNguyenLieuNgay.ngay))).scalar() or 0
+    so_ngay = int(so_ngay)
+    if so_ngay >= SO_NGAY_CAN_ML:
+        return so_ngay, "ML"
+    if so_ngay >= 1:
+        return so_ngay, "KET_HOP"
+    return 0, "UOC_LUONG"
+
+
+def lay_so_ly_uoc_luong(db: Session) -> PhanHoiSoLyUocLuongOut:
+    """Lấy danh sách số ly ước lượng mỗi ngày đã lưu cho quán mới."""
+    khoi_tao_thuc_don_va_dinh_muc_bom(db)
+    menu_map = {m.ma_mon: m.ten_mon for m in db.query(MenuItem).all()}
+    rows = db.query(UocLuongBanHang).order_by(UocLuongBanHang.ma_mon.asc()).all()
+
+    items = [
+        SoLyUocLuongItemOut(
+            ma_mon=r.ma_mon,
+            ten_mon=menu_map.get(r.ma_mon, f"Món #{r.ma_mon}"),
+            so_ly_moi_ngay=round(float(r.so_ly_moi_ngay or 0.0), 2),
+            ngay_cap_nhat=r.ngay_cap_nhat,
+        )
+        for r in rows
+        if r.ma_mon in menu_map
+    ]
+    so_ngay, che_do = _tong_hop_so_ngay_toan_quan(db)
+    tong_ly = round(sum(i.so_ly_moi_ngay for i in items), 2)
+
+    return PhanHoiSoLyUocLuongOut(
+        danh_sach=items,
+        tong_so_ly_moi_ngay=tong_ly,
+        so_ngay_du_lieu=so_ngay,
+        so_ngay_can=SO_NGAY_CAN_ML,
+        che_do_du_bao=che_do,
+        so_nguyen_lieu_da_cap_nhat=0,
+    )
+
+
+def cap_nhat_so_ly_uoc_luong(
+    db: Session,
+    yeu_cau: YeuCauCapNhatSoLyUocLuong,
+) -> PhanHoiSoLyUocLuongOut:
+    """Lưu số ly ước lượng mỗi ngày theo món và tự động cập nhật dự báo 7 ngày cho các nguyên liệu chưa đủ 42 ngày."""
+    khoi_tao_thuc_don_va_dinh_muc_bom(db)
+    valid_menus = {m.ma_mon: m for m in db.query(MenuItem).all()}
+
+    cleaned: Dict[int, float] = {}
+    for item in yeu_cau.danh_sach:
+        if item.ma_mon not in valid_menus:
+            raise ValueError(f"Món #{item.ma_mon} không tồn tại trong thực đơn")
+        val = float(item.so_ly_moi_ngay)
+        if not math.isfinite(val) or val < 0:
+            raise ValueError(f"Số ly ước lượng cho món #{item.ma_mon} phải là số không âm")
+        cleaned[item.ma_mon] = round(val, 2)
+
+    # Cập nhật đồng bộ bảng `uoc_luong_ban_hang`
+    existing = {r.ma_mon: r for r in db.query(UocLuongBanHang).all()}
+    now_ts = datetime.now()
+
+    for ma_mon, rec in existing.items():
+        if ma_mon not in cleaned or cleaned[ma_mon] <= 0:
+            db.delete(rec)
+
+    for ma_mon, qty in cleaned.items():
+        if qty <= 0:
+            continue
+        if ma_mon in existing:
+            existing[ma_mon].so_ly_moi_ngay = qty
+            existing[ma_mon].ngay_cap_nhat = now_ts
+        else:
+            db.add(
+                UocLuongBanHang(
+                    ma_mon=ma_mon,
+                    so_ly_moi_ngay=qty,
+                    ngay_cap_nhat=now_ts,
+                )
+            )
+    db.commit()
+
+    so_nl_cap_nhat = cap_nhat_du_bao_uoc_luong_cho_nguyen_lieu_moi(db)
+    res = lay_so_ly_uoc_luong(db)
+    res.so_nguyen_lieu_da_cap_nhat = so_nl_cap_nhat
+    return res

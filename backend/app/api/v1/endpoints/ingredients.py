@@ -2,7 +2,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from typing import List, Optional
 
+from app.api.deps import require_roles
 from app.core.database import get_db
+from app.models.user import User
 from app.schemas.ingredient import (
     IngredientCreate, IngredientUpdate, IngredientStatusOut, IngredientDetailOut
 )
@@ -34,9 +36,13 @@ def read_ingredient_detail(
 @router.post("", response_model=IngredientStatusOut, status_code=201, summary="Tạo mới nguyên liệu")
 def add_ingredient(
     data: IngredientCreate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("QUAN_LY", "NHAN_VIEN_KHO", "ADMIN")),
 ):
-    created = create_ingredient(db, data)
+    try:
+        created = create_ingredient(db, data)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     # Trả về kèm tính toán trạng thái
     detail = get_ingredient_detail(db, created.ma_nguyen_lieu)
     return detail
@@ -45,9 +51,13 @@ def add_ingredient(
 def edit_ingredient(
     ingredient_id: int,
     data: IngredientUpdate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("QUAN_LY", "NHAN_VIEN_KHO", "ADMIN")),
 ):
-    updated = update_ingredient(db, ingredient_id, data)
+    try:
+        updated = update_ingredient(db, ingredient_id, data)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     if not updated:
         raise HTTPException(status_code=404, detail="Không tìm thấy nguyên liệu để cập nhật")
     return get_ingredient_detail(db, ingredient_id)
@@ -55,7 +65,8 @@ def edit_ingredient(
 @router.delete("/{ingredient_id}", summary="Xóa (ngừng sử dụng) nguyên liệu")
 def remove_ingredient(
     ingredient_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("QUAN_LY", "NHAN_VIEN_KHO", "ADMIN")),
 ):
     success = delete_ingredient(db, ingredient_id)
     if not success:

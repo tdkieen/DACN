@@ -75,3 +75,29 @@ File chính: `backend/app/api/deps.py`, `backend/app/services/auth_service.py`, 
   - `tests/test_week11_security_validation.py`: kiểm thử `/health`, `/system/status`, `/system/run-maintenance`, khóa tài khoản, quản lý user `ADMIN`, validation đầu vào và trừ lô FEFO.
 - **Cập nhật `backend/test_api.py`**: mở rộng kiểm thử tự động bao phủ toàn bộ Tuần 1 – Tuần 12.
 - **GitHub Actions Backend CI (`.github/workflows/backend-ci.yml`)**: tự động chạy kiểm tra cú pháp, `pytest -v tests` và `python test_api.py` trên mỗi push/PR vào `main` và `develop`.
+
+---
+
+## Đợt Bổ sung Hoàn thiện API & Vận hành Quán mới (Đồng bộ Frontend `docs/bo_sung_frontend_hao.md`)
+
+File chính: `backend/app/models/store.py`, `backend/app/api/v1/endpoints/cua_hang.py`, `backend/app/api/v1/endpoints/ban_hang.py`, `backend/app/api/v1/endpoints/dinh_muc_bom.py`, `backend/app/api/v1/endpoints/du_bao_ai.py`, `backend/app/api/v1/endpoints/auth.py`, `backend/app/services/cua_hang_service.py`, `backend/app/services/dich_vu_ban_hang_chat.py`.
+
+1. **`POST /api/v1/ban-hang/chat`** *(`QUAN_LY`, `NHAN_VIEN_KHO`, `ADMIN`)*:
+   - Phân tích câu bán hàng tự nhiên tiếng Việt (hỗ trợ Gemini Cloud khi có `GEMINI_API_KEY` + bộ phân tích tiếng Việt nội bộ offline).
+   - Duy trì ngữ cảnh nhiều lượt qua `interaction_id` (làm rõ món mơ hồ, bổ sung số ly, thêm món, hủy phiếu).
+   - Trả về `phieu_xem_truoc` kèm bóc tách định mức BOM (`da_cap_nhat_kho=false`) — **tuyệt đối không tự trừ kho**.
+2. **`PATCH /api/v1/dinh-muc-bom/thuc-don-bom/{ma_mon}/trang-thai`** *(`QUAN_LY`, `ADMIN`)*:
+   - Ngừng bán (`trang_thai=false`) hoặc mở bán lại món trong thực đơn mà vẫn giữ nguyên công thức & lịch sử bán.
+   - Khắc phục lỗi mất món tự thêm khi gọi `POST /dinh-muc-bom/thuc-don-bom`; chuẩn hóa idempotency cho `POST /dinh-muc-bom/hoa-don-pos` trả **`409 Conflict`** nếu trùng `ma_hoa_don_pos`.
+3. **`GET /api/v1/cua-hang` & `PUT /api/v1/cua-hang`** *(`PUT`: `QUAN_LY`, `ADMIN`)*:
+   - Lưu thông tin quán vào bảng `thong_tin_cua_hang` (hỗ trợ cả `ten_cua_hang` và bí danh `ten_quan`, `chi_nhanh`, `dia_chi`, `so_dien_thoai`, `gio_mo_cua`).
+4. **`GET /api/v1/cua-hang/trang-thai-thiet-lap`**:
+   - Trả về tiến độ 4 bước thiết lập (`co_thong_tin_quan`, `co_nguyen_lieu`, `co_thuc_don`, `co_nha_cung_cap_bao_gia`, `so_buoc_hoan_thanh`).
+5. **`GET /api/v1/du-bao-ai/so-ly-uoc-luong` & `PUT /api/v1/du-bao-ai/so-ly-uoc-luong`** *(`PUT`: `QUAN_LY`, `ADMIN`)*:
+   - Lưu số ly bán ước lượng mỗi ngày vào bảng `uoc_luong_ban_hang`, tự động quy đổi qua BOM để tính dự báo 7 ngày cho nguyên liệu mới chưa đủ 42 ngày dữ liệu.
+   - Bổ sung `che_do_du_bao` (`ML` | `UOC_LUONG` | `KET_HOP`), `so_ngay_du_lieu`, `so_ngay_can` (`42`) vào kết quả dự báo (`/dashboard/forecast-summary` và `/du-bao-ai/du-bao-7-ngay`).
+6. **`PATCH /api/v1/auth/users/{user_id}`** *(`ADMIN`)*:
+   - Đổi vai trò (`vai_tro`), khóa/mở khóa tài khoản (`trang_thai`), cập nhật tên hoặc cấp lại mật khẩu; chặn tự khóa chính mình và chặn gỡ quyền `ADMIN` cuối cùng.
+7. **Siết chặt Validation & RBAC CRUD**:
+   - Kiểm tra khóa ngoại & giá trị dương cho `POST /suppliers/quotations`, `POST/PUT /suppliers`, bổ sung `DELETE /suppliers/{id}`, kiểm tra giá trị không âm & phân quyền cho `POST/PUT/DELETE /ingredients` và `POST /bo-sung/tao-de-xuat`.
+   - Bộ kiểm thử bổ sung `backend/tests/test_bo_sung_backend_api.py` bao phủ toàn bộ các API và ràng buộc trên.

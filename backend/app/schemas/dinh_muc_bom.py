@@ -44,6 +44,10 @@ class YeuCauLuuMonAnBom(BaseModel):
     cong_thuc_bom: List[ChiTietCapNhatDinhMucBom]
 
 
+class YeuCauCapNhatTrangThaiMonAn(BaseModel):
+    trang_thai: bool
+
+
 class MonBanDauVao(BaseModel):
     ma_mon: int = Field(..., description="Mã món đồ uống trong thực đơn")
     so_luong_ly: float = Field(..., gt=0, description="Số lượng ly bán ra hoặc dự kiến bán")

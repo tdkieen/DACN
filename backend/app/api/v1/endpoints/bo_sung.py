@@ -59,6 +59,7 @@ def doc_ke_hoach_bo_sung(
 def tao_de_xuat_bo_sung(
     yeu_cau: YeuCauTaoDeXuatBoSung,
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("QUAN_LY", "NHAN_VIEN_KHO", "ADMIN")),
 ):
     try:
         return tao_de_xuat_bo_sung_mot_nguyen_lieu(db=db, yeu_cau=yeu_cau)

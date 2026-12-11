@@ -5,8 +5,8 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, require_roles
 from app.core.database import get_db
 from app.models.user import User
-from app.schemas.user import Token, UserCreate, UserLogin, UserOut
-from app.services.auth_service import create_user, list_users, login_and_generate_token
+from app.schemas.user import Token, UserCreate, UserLogin, UserOut, UserUpdate
+from app.services.auth_service import create_user, list_users, login_and_generate_token, update_user
 
 router = APIRouter()
 
@@ -44,5 +44,22 @@ def register_user(
     try:
         user = create_user(db, data)
         return UserOut.model_validate(user)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.patch("/users/{user_id}", response_model=UserOut, summary="Đổi vai trò, khóa/mở khóa hoặc cập nhật tài khoản (chỉ ADMIN)")
+def patch_user(
+    user_id: int,
+    data: UserUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("ADMIN")),
+):
+    actor = current_user if isinstance(current_user, User) else None
+    try:
+        user = update_user(db, user_id=user_id, data=data, actor=actor)
+        return UserOut.model_validate(user)
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))

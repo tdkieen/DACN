@@ -166,7 +166,25 @@ def get_ingredient_detail(db: Session, ingredient_id: int) -> Optional[Ingredien
 
 
 def create_ingredient(db: Session, data: IngredientCreate) -> Ingredient:
-    ing = Ingredient(**data.model_dump())
+    ten = (data.ten_nguyen_lieu or "").strip()
+    don_vi = (data.don_vi_tinh or "").strip()
+    if not ten:
+        raise ValueError("Tên nguyên liệu không được để trống")
+    if not don_vi:
+        raise ValueError("Đơn vị tính không được để trống")
+    for field_name, val in (
+        ("Mức tồn an toàn", data.muc_ton_an_toan),
+        ("Mức tồn tối đa", data.muc_ton_toi_da),
+        ("Tồn kho hiện tại", data.ton_kho_hien_tai),
+    ):
+        if not math.isfinite(val) or val < 0:
+            raise ValueError(f"{field_name} phải là số không âm")
+
+    payload = data.model_dump()
+    payload["ten_nguyen_lieu"] = ten
+    payload["don_vi_tinh"] = don_vi
+    payload["danh_muc"] = (data.danh_muc or "").strip() or None
+    ing = Ingredient(**payload)
     db.add(ing)
     db.commit()
     db.refresh(ing)
@@ -177,7 +195,28 @@ def update_ingredient(db: Session, ingredient_id: int, data: IngredientUpdate) -
     ing = db.query(Ingredient).filter(Ingredient.ma_nguyen_lieu == ingredient_id).first()
     if not ing:
         return None
-    for k, v in data.model_dump(exclude_unset=True).items():
+    updates = data.model_dump(exclude_unset=True)
+    if "ten_nguyen_lieu" in updates and updates["ten_nguyen_lieu"] is not None:
+        ten = str(updates["ten_nguyen_lieu"]).strip()
+        if not ten:
+            raise ValueError("Tên nguyên liệu không được để trống")
+        updates["ten_nguyen_lieu"] = ten
+    if "don_vi_tinh" in updates and updates["don_vi_tinh"] is not None:
+        don_vi = str(updates["don_vi_tinh"]).strip()
+        if not don_vi:
+            raise ValueError("Đơn vị tính không được để trống")
+        updates["don_vi_tinh"] = don_vi
+    for key, label in (
+        ("muc_ton_an_toan", "Mức tồn an toàn"),
+        ("muc_ton_toi_da", "Mức tồn tối đa"),
+        ("ton_kho_hien_tai", "Tồn kho hiện tại"),
+    ):
+        if key in updates and updates[key] is not None:
+            val = float(updates[key])
+            if not math.isfinite(val) or val < 0:
+                raise ValueError(f"{label} phải là số không âm")
+
+    for k, v in updates.items():
         setattr(ing, k, v)
     db.commit()
     db.refresh(ing)

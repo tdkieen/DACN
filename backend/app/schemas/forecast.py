@@ -32,5 +32,8 @@ class ForecastSummaryItem(BaseModel):
     tong_nhu_cau_7ngay: float
     trung_binh_ngay: float
     phuong_phap: str = ""
-    la_du_lieu_uoc_tinh: bool = False  # True: chưa có dự báo từ mô hình, đây chỉ là số ước tính tạm
+    la_du_lieu_uoc_tinh: bool = False  # True: chưa có dự báo từ mô hình ML, đang dùng ước lượng/kết hợp
+    che_do_du_bao: str = "ML"  # ML | UOC_LUONG | KET_HOP
+    so_ngay_du_lieu: int = 0
+    so_ngay_can: int = 42
     du_lieu_7ngay: List[ForecastChartPoint] = []

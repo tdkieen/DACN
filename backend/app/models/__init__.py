@@ -23,6 +23,7 @@ from app.models.forecast import (
     ModelEvaluationMetric,
 )
 from app.models.proposal import PurchaseProposal, ProposalDetail, PurchaseOrder, ApprovalHistory, NhatKyAiAgent
+from app.models.store import PhienChatBanHang, ThongTinCuaHang, UocLuongBanHang
 from app.models.user import User
 
 __all__ = [
@@ -53,5 +54,8 @@ __all__ = [
     "PurchaseOrder",
     "ApprovalHistory",
     "NhatKyAiAgent",
+    "ThongTinCuaHang",
+    "UocLuongBanHang",
+    "PhienChatBanHang",
     "User",
 ]

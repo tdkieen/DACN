@@ -158,12 +158,18 @@ Hệ thống cung cấp đầy đủ RESTful API theo chuẩn OpenAPI 3.0:
 | | `GET` | `/api/v1/dashboard/alerts` | Danh sách cảnh báo đỏ (thiếu), vàng (tồn dư / hạn dùng) |
 | | `GET` | `/api/v1/dashboard/trends` | Dữ liệu tiêu thụ và chi phí BOM quy đổi 12 tháng |
 | | `GET` | `/api/v1/dashboard/forecast-summary` | Tóm tắt đường cong dự báo 7 ngày tới theo nguyên liệu |
-| **Định mức BOM** | `GET` | `/api/v1/dinh-muc-bom/mon-an` | Danh sách món trong menu và công thức định mức BOM |
-| | `POST` | `/api/v1/dinh-muc-bom/quy-doi-pos` | Quy đổi tự động từ số ly bán thành lượng nguyên liệu tiêu hao |
+| **Định mức BOM** | `GET` / `POST` | `/api/v1/dinh-muc-bom/thuc-don-bom` | Danh sách món & lưu món kèm công thức định mức BOM |
+| | `PATCH` | `/api/v1/dinh-muc-bom/thuc-don-bom/{id}/trang-thai` | Ngừng bán / mở bán lại món trong thực đơn |
+| | `POST` | `/api/v1/dinh-muc-bom/mo-phong-bom` | Mô phỏng quy đổi số ly bán thành lượng nguyên liệu tiêu hao |
+| | `POST` | `/api/v1/dinh-muc-bom/hoa-don-pos` | Ghi nhận hóa đơn bán hàng POS, trừ kho FEFO (trả `409` nếu trùng mã phiếu) |
+| **Bán hàng Chatbox** | `POST` | `/api/v1/ban-hang/chat` | Chatbox lập phiếu bán hàng xem trước nhiều lượt (không tự trừ kho) |
 | **Dự báo AI (Tuần 6)** | `POST` | `/api/v1/du-bao-ai/huan-luyen` | Huấn luyện & so sánh 5 mô hình (Baseline vs ML), cập nhật dự báo 7 ngày 15 nguyên liệu |
 | | `GET` | `/api/v1/du-bao-ai/tong-quan` | Báo cáo tổng quan lần huấn luyện, bảng xếp hạng mô hình & dự báo 7 ngày |
 | | `GET` | `/api/v1/du-bao-ai/so-sanh-mo-hinh` | Bảng đối sánh MAE / RMSE / MAPE / R² giữa các mô hình Baseline và ML |
 | | `GET` | `/api/v1/du-bao-ai/nguyen-lieu/{id}` | Chẩn đoán chuỗi thời gian, Actual vs Predicted trên tập Test & dự báo 7 ngày |
+| | `GET` / `PUT` | `/api/v1/du-bao-ai/so-ly-uoc-luong` | Lưu số ly bán ước lượng mỗi ngày cho quán mới (< 42 ngày dữ liệu) |
+| **Thông tin quán** | `GET` / `PUT` | `/api/v1/cua-hang` | Đọc & cập nhật thông tin quán cà phê (tên quán, chi nhánh, địa chỉ) |
+| | `GET` | `/api/v1/cua-hang/trang-thai-thiet-lap` | Kiểm tra tiến độ 4 bước thiết lập quán lần đầu |
 | **Kế hoạch Bổ sung & Hybrid AI Agent (Tuần 7)** | `GET` | `/api/v1/bo-sung/ke-hoach` | Kế hoạch bổ sung ROP, Safety Stock, số lượng cần đặt (MOQ) & NCC tối ưu MCDM |
 | | `POST` | `/api/v1/bo-sung/tao-de-xuat` | Tạo phiếu đề xuất mua (`CHO_DUYET`) cho 1 nguyên liệu từ bảng ROP |
 | | `POST` | `/api/v1/bo-sung/ai-agent/chay` | Thực thi **Hybrid Multi-Model AI Agent** (Time-Series ML + ROP/MCDM + Gemini 4 Tools) |
@@ -186,7 +192,7 @@ Hệ thống cung cấp đầy đủ RESTful API theo chuẩn OpenAPI 3.0:
 | | `POST` | `/api/v1/proposals/orders/{id}/receive` | Nhận hàng & nhập kho nguyên tử (tạo lô `DMH-xxxx-NLy`, cộng tồn kho, chốt `HOAN_THANH`) |
 | **Xác thực & Quản trị** | `POST` | `/api/v1/auth/login` | Đăng nhập hệ thống, cấp mã JWT Access Token |
 | | `GET` | `/api/v1/auth/me` | Lấy thông tin tài khoản và vai trò người dùng hiện tại |
-| | `GET` / `POST` | `/api/v1/auth/users` | Quản lý tài khoản người dùng (chỉ `ADMIN`) |
+| | `GET` / `POST` / `PATCH` | `/api/v1/auth/users` | Quản lý tài khoản người dùng: danh sách, tạo mới, đổi vai trò & khóa/mở khóa (chỉ `ADMIN`) |
 | **Hệ thống (Tuần 11)** | `GET` | `/health` & `/api/v1/system/status` | Kiểm tra sức khỏe CSDL, bảo mật RBAC, AI Agent & tác vụ nền |
 | | `POST` | `/api/v1/system/run-maintenance` | Kích hoạt thủ công lượt quét ROP & bảo trì dữ liệu định kỳ |
 

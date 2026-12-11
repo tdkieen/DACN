@@ -19,6 +19,7 @@ from app.models.inventory import Batch, InventoryTransaction
 from app.models.recipe import MenuItem, RecipeBOM, NhatKyXuLyDuLieu
 from app.models.forecast import DemandForecast, LanChayMoHinh
 from app.models.proposal import PurchaseOrder, PurchaseProposal, ProposalDetail, ApprovalHistory
+from app.models.store import PhienChatBanHang, ThongTinCuaHang, UocLuongBanHang
 from app.models.user import User
 from app.services.dich_vu_dinh_muc_bom import chay_quy_trinh_boc_tach_bom
 from app.services.dich_vu_du_bao_ai import chay_huan_luyen_va_du_bao_ai
@@ -46,6 +47,19 @@ def seed_database(db: Session):
         else:
             print(f"[INFO] Co so du lieu da co {existing_ing} nguyen lieu, du lieu BOM Tuan 5 va Mo hinh AI Tuan 6. Bo qua seed.")
 
+        # Đảm bảo thông tin quán mẫu luôn tồn tại cho CSDL demo
+        if db.query(ThongTinCuaHang).count() == 0:
+            db.add(ThongTinCuaHang(
+                ma_cua_hang=1,
+                ten_cua_hang="Cà phê HUTECH",
+                chi_nhanh="Chi nhánh 01",
+                dia_chi="475A Điện Biên Phủ, Bình Thạnh, TP.HCM",
+                so_dien_thoai="028 5445 7777",
+                gio_mo_cua="06:30 - 22:00",
+                da_cau_hinh=True,
+            ))
+            db.commit()
+
         # Đảm bảo phiếu đã duyệt (#2) luôn có đơn mua hàng tương ứng cho luồng E2E Tuần 10
         if db.query(PurchaseOrder).count() == 0:
             p2 = db.query(PurchaseProposal).filter(
@@ -67,7 +81,19 @@ def seed_database(db: Session):
     today = date.today()
     now = datetime.now()
 
-    # 2. Tạo Người dùng (Users)
+    # 2. Tạo Thông tin Quán mẫu & Người dùng (Users)
+    if db.query(ThongTinCuaHang).count() == 0:
+        db.add(ThongTinCuaHang(
+            ma_cua_hang=1,
+            ten_cua_hang="Cà phê HUTECH",
+            chi_nhanh="Chi nhánh 01",
+            dia_chi="475A Điện Biên Phủ, Bình Thạnh, TP.HCM",
+            so_dien_thoai="028 5445 7777",
+            gio_mo_cua="06:30 - 22:00",
+            da_cau_hinh=True,
+        ))
+        db.commit()
+
     users = [
         User(
             ten_nguoi_dung="Nguyễn Văn Quản Lý",

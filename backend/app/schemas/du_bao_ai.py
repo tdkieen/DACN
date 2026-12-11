@@ -92,6 +92,9 @@ class DuBao7NgayNguyenLieuOut(BaseModel):
     ton_kho_hien_tai: float
     muc_ton_an_toan: float
     mo_hinh_duoc_chon: str
+    che_do_du_bao: str = "ML"  # ML | UOC_LUONG | KET_HOP
+    so_ngay_du_lieu: int = 0
+    so_ngay_can: int = 42
     test_mape: float
     test_mae: float
     cai_thien_so_voi_baseline_pct: float
@@ -147,3 +150,28 @@ class BaoCaoTongQuanDuBaoAIOut(BaseModel):
     duong_dan_file_du_bao: Optional[str] = None
     duong_dan_file_so_sanh: Optional[str] = None
     duong_dan_file_bao_cao_json: Optional[str] = None
+
+
+class SoLyUocLuongItem(BaseModel):
+    ma_mon: int
+    so_ly_moi_ngay: float = Field(..., ge=0, description="Số ly ước lượng bán mỗi ngày (>= 0)")
+
+
+class YeuCauCapNhatSoLyUocLuong(BaseModel):
+    danh_sach: List[SoLyUocLuongItem]
+
+
+class SoLyUocLuongItemOut(BaseModel):
+    ma_mon: int
+    ten_mon: str
+    so_ly_moi_ngay: float
+    ngay_cap_nhat: Optional[datetime] = None
+
+
+class PhanHoiSoLyUocLuongOut(BaseModel):
+    danh_sach: List[SoLyUocLuongItemOut] = []
+    tong_so_ly_moi_ngay: float = 0.0
+    so_ngay_du_lieu: int = 0
+    so_ngay_can: int = 42
+    che_do_du_bao: str = "UOC_LUONG"
+    so_nguyen_lieu_da_cap_nhat: int = 0

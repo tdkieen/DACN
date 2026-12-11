@@ -11,8 +11,11 @@ if hasattr(sys.stdout, 'reconfigure'):
 
 from app.core.database import SessionLocal, Base, engine
 from app.api.v1.endpoints import (
-    dashboard, ingredients, suppliers, inventory, proposals, auth, dinh_muc_bom, du_bao_ai, bo_sung, system
+    dashboard, ingredients, suppliers, inventory, proposals, auth, dinh_muc_bom, du_bao_ai, bo_sung, system, cua_hang, ban_hang
 )
+from app.schemas.ban_hang import YeuCauChatBanHang
+from app.schemas.cua_hang import CuaHangUpdate
+from app.schemas.du_bao_ai import SoLyUocLuongItem, YeuCauCapNhatSoLyUocLuong
 from app.schemas.supplier import SupplierQuotationCreate
 from app.schemas.inventory import InventoryTransactionCreate
 from app.schemas.proposal import (
@@ -446,7 +449,36 @@ def test_endpoints():
         assert maint["status"] == "completed"
         print(f"  [OK] system.read_system_status & trigger_maintenance: status={sys_status['status']}, dialect={sys_status['database']['dialect']}")
 
-        print("\n[SUCCESS] TOAN BO 100% CAC ENDPOINT VA QUY TRINH DU LIEU - AI (TUAN 1 - TUAN 12) DA PASS HOAN HAO!\n")
+        # 11. Đợt bổ sung: Thông tin quán, tiến độ thiết lập 4 bước, Chatbox bán hàng & Số ly ước lượng
+        store_info = cua_hang.doc_thong_tin_cua_hang(db=db)
+        assert store_info.ten_cua_hang == store_info.ten_quan
+        updated_store = cua_hang.sua_thong_tin_cua_hang(
+            CuaHangUpdate(ten_cua_hang=store_info.ten_cua_hang, chi_nhanh="Chi nhánh 01"),
+            db=db,
+            current_user=quan_ly,
+        )
+        assert updated_store.da_cau_hinh is True
+        setup_st = cua_hang.doc_trang_thai_thiet_lap(db=db)
+        assert setup_st.hoan_tat is True and setup_st.so_buoc_hoan_thanh == 4
+
+        chat_res = ban_hang.chat_lap_phieu_ban_hang(
+            YeuCauChatBanHang(tin_nhan="ca sáng bán 30 bạc xỉu, 12 đen đá"),
+            db=db,
+            current_user=thu_kho,
+        )
+        assert chat_res.phieu_xem_truoc is not None
+        assert chat_res.phieu_xem_truoc.da_cap_nhat_kho is False
+        assert chat_res.phieu_xem_truoc.tong_so_ly_ban == 42.0
+
+        est_res = du_bao_ai.luu_so_ly_uoc_luong(
+            YeuCauCapNhatSoLyUocLuong(danh_sach=[SoLyUocLuongItem(ma_mon=1, so_ly_moi_ngay=45.0)]),
+            db=db,
+            current_user=quan_ly,
+        )
+        assert est_res.tong_so_ly_moi_ngay == 45.0
+        print(f"  [OK] cua_hang, ban_hang.chat & du_bao_ai.so_ly_uoc_luong: 4/4 setup, chat={chat_res.phieu_xem_truoc.tong_so_ly_ban} ly (khong tru kho)")
+
+        print("\n[SUCCESS] TOAN BO 100% CAC ENDPOINT VA QUY TRINH DU LIEU - AI (TUAN 1 - TUAN 12 + BO SUNG) DA PASS HOAN HAO!\n")
 
     finally:
         db.close()

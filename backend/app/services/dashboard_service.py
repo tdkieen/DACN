@@ -209,17 +209,39 @@ def get_consumption_trends_12_months(db: Session) -> List[MonthlyTrendPoint]:
 
 
 def get_forecast_summary_7_days(db: Session) -> List[ForecastSummaryItem]:
+    from app.services.dich_vu_dinh_muc_bom import HE_SO_THU_TRONG_TUAN
+    from app.services.dich_vu_du_bao_ai import (
+        SO_NGAY_CAN_ML,
+        _tinh_tb_tieu_hao_thuc_te_gan_nhat,
+        dem_so_ngay_du_lieu_theo_nguyen_lieu,
+        tinh_uoc_luong_tieu_hao_ngay_tu_bom,
+        xac_dinh_che_do_du_bao,
+    )
+
     today = date.today()
-    top_ingredients = db.query(Ingredient).filter(
-        Ingredient.trang_thai == True
-    ).order_by(Ingredient.ton_kho_hien_tai.desc()).limit(6).all()
+    active_ingredients = (
+        db.query(Ingredient)
+        .filter(Ingredient.trang_thai == True)
+        .order_by(Ingredient.ma_nguyen_lieu.asc())
+        .all()
+    )
+    days_by_ing = dem_so_ngay_du_lieu_theo_nguyen_lieu(db)
+    est_daily_map = tinh_uoc_luong_tieu_hao_ngay_tu_bom(db)
+    avg_dow_factor = sum(HE_SO_THU_TRONG_TUAN.values()) / len(HE_SO_THU_TRONG_TUAN)
 
     results = []
-    for ing in top_ingredients:
-        forecasts = db.query(DemandForecast).filter(
-            DemandForecast.ma_nguyen_lieu == ing.ma_nguyen_lieu,
-            DemandForecast.ngay_du_bao >= today
-        ).order_by(DemandForecast.ngay_du_bao.asc()).limit(7).all()
+    for ing in active_ingredients:
+        so_ngay_dl = days_by_ing.get(ing.ma_nguyen_lieu, 0)
+        forecasts = (
+            db.query(DemandForecast)
+            .filter(
+                DemandForecast.ma_nguyen_lieu == ing.ma_nguyen_lieu,
+                DemandForecast.ngay_du_bao >= today,
+            )
+            .order_by(DemandForecast.ngay_du_bao.asc())
+            .limit(7)
+            .all()
+        )
 
         chart_points = []
         total_qty = 0.0
@@ -228,38 +250,77 @@ def get_forecast_summary_7_days(db: Session) -> List[ForecastSummaryItem]:
 
         if forecasts:
             method = forecasts[0].phuong_phap or ""
+            che_do = xac_dinh_che_do_du_bao(so_ngay_dl, phuong_phap=method)
+            is_estimate = che_do != "ML"
             for f in forecasts:
-                chart_points.append(ForecastChartPoint(
-                    ngay=f.ngay_du_bao.strftime("%d/%m"),
-                    so_luong=round(f.so_luong_du_bao, 2),
-                    do_tin_cay=f.do_tin_cay
-                ))
+                chart_points.append(
+                    ForecastChartPoint(
+                        ngay=f.ngay_du_bao.strftime("%d/%m"),
+                        so_luong=round(f.so_luong_du_bao, 2),
+                        do_tin_cay=f.do_tin_cay,
+                    )
+                )
                 total_qty += f.so_luong_du_bao
         else:
-            # Dữ liệu fallback (chưa có dự báo thật từ mô hình)
-            method = "Ước tính tạm"
+            # Nguyên liệu mới chưa có dòng dự báo: tính trực tiếp từ số ly ước lượng BOM &/hoặc số bán thật
+            est_daily = est_daily_map.get(ing.ma_nguyen_lieu, 0.0)
+            real_daily = _tinh_tb_tieu_hao_thuc_te_gan_nhat(db, ing.ma_nguyen_lieu) if so_ngay_dl > 0 else 0.0
+            if so_ngay_dl > 0 and est_daily > 0:
+                w_real = min(so_ngay_dl / float(SO_NGAY_CAN_ML), 0.85)
+                base_daily = w_real * real_daily + (1.0 - w_real) * est_daily
+                method = "KetHop_UocLuong_ThucTe"
+                conf = round(0.75 + 0.15 * w_real, 2)
+                che_do = "KET_HOP"
+            elif so_ngay_dl > 0 and real_daily > 0:
+                base_daily = real_daily
+                method = "TrungBinh_ThucTe"
+                conf = 0.78
+                che_do = "KET_HOP"
+            elif est_daily > 0:
+                base_daily = est_daily
+                method = "UocLuong_BOM"
+                conf = 0.75
+                che_do = "UOC_LUONG"
+            else:
+                base_daily = max(ing.muc_ton_an_toan * 0.45, 3.0)
+                method = "Ước tính tạm"
+                conf = 0.70
+                che_do = "UOC_LUONG"
+
             is_estimate = True
             for d in range(1, 8):
                 day_target = today + timedelta(days=d)
-                simulated_qty = round(max(ing.muc_ton_an_toan * 0.45, 3.0), 2)
-                chart_points.append(ForecastChartPoint(
-                    ngay=day_target.strftime("%d/%m"),
-                    so_luong=simulated_qty,
-                    do_tin_cay=0.95
-                ))
+                season_ratio = (
+                    HE_SO_THU_TRONG_TUAN.get(day_target.weekday(), 1.0) / avg_dow_factor
+                    if method != "Ước tính tạm"
+                    else 1.0
+                )
+                simulated_qty = round(max(base_daily * season_ratio, 0.0), 2)
+                chart_points.append(
+                    ForecastChartPoint(
+                        ngay=day_target.strftime("%d/%m"),
+                        so_luong=simulated_qty,
+                        do_tin_cay=conf,
+                    )
+                )
                 total_qty += simulated_qty
 
-        avg_daily = round(total_qty / 7, 2)
-        results.append(ForecastSummaryItem(
-            ma_nguyen_lieu=ing.ma_nguyen_lieu,
-            ten_nguyen_lieu=ing.ten_nguyen_lieu,
-            don_vi_tinh=ing.don_vi_tinh,
-            tong_nhu_cau_7ngay=round(total_qty, 2),
-            trung_binh_ngay=avg_daily,
-            phuong_phap=method,
-            la_du_lieu_uoc_tinh=is_estimate,
-            du_lieu_7ngay=chart_points
-        ))
+        avg_daily = round(total_qty / max(len(chart_points), 1), 2)
+        results.append(
+            ForecastSummaryItem(
+                ma_nguyen_lieu=ing.ma_nguyen_lieu,
+                ten_nguyen_lieu=ing.ten_nguyen_lieu,
+                don_vi_tinh=ing.don_vi_tinh,
+                tong_nhu_cau_7ngay=round(total_qty, 2),
+                trung_binh_ngay=avg_daily,
+                phuong_phap=method,
+                la_du_lieu_uoc_tinh=is_estimate,
+                che_do_du_bao=che_do,
+                so_ngay_du_lieu=so_ngay_dl,
+                so_ngay_can=SO_NGAY_CAN_ML,
+                du_lieu_7ngay=chart_points,
+            )
+        )
 
     return results
 

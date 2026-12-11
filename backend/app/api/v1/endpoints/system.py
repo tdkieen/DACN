@@ -13,8 +13,10 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.models.ingredient import Ingredient
 from app.models.proposal import NhatKyAiAgent, PurchaseOrder, PurchaseProposal
+from app.models.recipe import MenuItem
 from app.models.supplier import Supplier
 from app.models.user import User
+from app.services.cua_hang_service import lay_trang_thai_thiet_lap
 from app.services.scheduler_service import scheduler_service
 
 router = APIRouter()
@@ -32,15 +34,18 @@ def read_system_status(db: Session = Depends(get_db)):
         db_ok = False
 
     counts = {}
+    setup_status = None
     if db_ok:
         counts = {
             "nguyen_lieu": db.query(Ingredient).filter(Ingredient.trang_thai == True).count(),
-            "nha_cung_cap": db.query(Supplier).count(),
+            "mon_an": db.query(MenuItem).filter(MenuItem.trang_thai == True).count(),
+            "nha_cung_cap": db.query(Supplier).filter(Supplier.trang_thai == True).count(),
             "phieu_de_xuat": db.query(PurchaseProposal).count(),
             "don_mua_hang": db.query(PurchaseOrder).count(),
             "nhat_ky_ai_agent": db.query(NhatKyAiAgent).count(),
             "nguoi_dung": db.query(User).count(),
         }
+        setup_status = lay_trang_thai_thiet_lap(db).model_dump()
 
     return {
         "project": settings.PROJECT_NAME,
@@ -58,6 +63,7 @@ def read_system_status(db: Session = Depends(get_db)):
             "human_in_the_loop": True,
         },
         "scheduler": scheduler_service.get_status(),
+        "setup": setup_status,
         "counts": counts,
     }
 

@@ -30,6 +30,9 @@ DANH_SACH_BANG_TUAN_5 = [
     ("lan_chay_mo_hinh", "ma_lan_huan_luyen"),
     ("ket_qua_danh_gia_mo_hinh", "ma_danh_gia"),
     ("nhat_ky_ai_agent", "ma_nhat_ky"),
+    ("thong_tin_cua_hang", "ma_cua_hang"),
+    ("uoc_luong_ban_hang", "ma_uoc_luong"),
+    ("phien_chat_ban_hang", "ma_phien"),
 ]
 
 

@@ -242,17 +242,18 @@ HE_SO_THU_TRONG_TUAN: Dict[int, float] = {
 }
 
 
+VALID_CA_BAN = {"SANG", "CHIEU", "TOI"}
+
+
+class DuplicatePosInvoiceError(ValueError):
+    """Lỗi khi mã hóa đơn POS đã được ghi nhận trước đó (trả HTTP 409 Conflict để chống trừ kho trùng)."""
+
+
 def khoi_tao_thuc_don_va_dinh_muc_bom(db: Session) -> None:
-    """Đảm bảo CSDL luôn có đủ 12 món đồ uống và 56 dòng định mức BOM phủ kín 15 nguyên liệu."""
+    """Đảm bảo CSDL mới có sẵn 12 món đồ uống và 56 dòng định mức BOM chuẩn (không bao giờ xóa món người dùng tự thêm)."""
     so_mon_hien_tai = db.query(MenuItem).count()
-    so_bom_hien_tai = db.query(RecipeBOM).count()
-
-    if so_mon_hien_tai == len(DANH_SACH_THUC_DON_CHUAN) and so_bom_hien_tai == len(DANH_SACH_CONG_THUC_BOM_CHUAN):
+    if so_mon_hien_tai > 0:
         return
-
-    db.query(RecipeBOM).delete()
-    db.query(MenuItem).delete()
-    db.commit()
 
     for m in DANH_SACH_THUC_DON_CHUAN:
         db.add(
@@ -765,7 +766,7 @@ def lay_thuc_don_kem_dinh_muc_bom(db: Session) -> List[MonAnKemDinhMucBomOut]:
         tong_gia_von = 0.0
         for r in m.recipes:
             nl = bang_nguyen_lieu.get(r.ma_nguyen_lieu)
-            don_gia_nl = bang_gia.get(r.ma_nguyen_lieu, 50000.0)
+            don_gia_nl = bang_gia.get(r.ma_nguyen_lieu, 0.0)
             chi_phi_dong = round(r.so_luong_tieu_hao * don_gia_nl, 2)
             tong_gia_von += chi_phi_dong
 
@@ -805,11 +806,18 @@ def lay_thuc_don_kem_dinh_muc_bom(db: Session) -> List[MonAnKemDinhMucBomOut]:
     return ket_qua
 
 
-def mo_phong_boc_tach_bom(db: Session, yeu_cau: YeuCauMoPhongBom) -> KetQuaMoPhongBom:
+def mo_phong_boc_tach_bom(
+    db: Session,
+    yeu_cau: YeuCauMoPhongBom,
+    auto_commit: bool = True,
+) -> KetQuaMoPhongBom:
     """
     Bóc tách tức thì danh sách đồ uống bán ra thành tổng lượng nguyên liệu tiêu hao.
     Nếu `cap_nhat_xuat_kho=True` thì tự động trừ tồn kho thực tế theo nguyên tắc hết hạn trước xuất trước (FEFO).
     """
+    if not yeu_cau.danh_sach_mon_ban:
+        raise ValueError("Danh sách món bán không được để trống")
+
     khoi_tao_thuc_don_va_dinh_muc_bom(db)
     bang_gia = _lay_bang_don_gia_nguyen_lieu_chuan(db)
     bang_mon = {m.ma_mon: m for m in db.query(MenuItem).all()}
@@ -836,7 +844,7 @@ def mo_phong_boc_tach_bom(db: Session, yeu_cau: YeuCauMoPhongBom) -> KetQuaMoPho
         if not nl:
             continue
         luong_can = round(luong_boc_tach[ma_nl], 3)
-        don_gia = bang_gia.get(ma_nl, 50000.0)
+        don_gia = bang_gia.get(ma_nl, 0.0)
         chi_phi_uoc_tinh = round(luong_can * don_gia, 2)
         tong_chi_phi_nguyen_lieu += chi_phi_uoc_tinh
 
@@ -871,7 +879,7 @@ def mo_phong_boc_tach_bom(db: Session, yeu_cau: YeuCauMoPhongBom) -> KetQuaMoPho
             )
         )
 
-    if yeu_cau.cap_nhat_xuat_kho:
+    if yeu_cau.cap_nhat_xuat_kho and auto_commit:
         db.commit()
 
     return KetQuaMoPhongBom(
@@ -980,45 +988,88 @@ def lay_chuoi_thoi_gian_tieu_hao(
     )
 
 
+def _tai_mot_mon_kem_bom(db: Session, ma_mon: int) -> Optional[MonAnKemDinhMucBomOut]:
+    tat_ca_mon = lay_thuc_don_kem_dinh_muc_bom(db)
+    for m in tat_ca_mon:
+        if m.ma_mon == ma_mon:
+            return m
+    return None
+
+
 def luu_mon_an_kem_dinh_muc_bom(db: Session, du_lieu: YeuCauLuuMonAnBom) -> MonAnKemDinhMucBomOut:
-    """Tạo mới hoặc cập nhật món đồ uống kèm công thức định mức BOM."""
+    """Tạo mới hoặc cập nhật món đồ uống kèm công thức định mức BOM (có kiểm tra nguyên liệu & chống lặp)."""
     khoi_tao_thuc_don_va_dinh_muc_bom(db)
+
+    ten_mon = (du_lieu.ten_mon or "").strip()
+    if not ten_mon:
+        raise ValueError("Tên món không được để trống")
+    if not du_lieu.cong_thuc_bom:
+        raise ValueError("Món đồ uống cần ít nhất một nguyên liệu trong công thức BOM")
+    if not math.isfinite(du_lieu.don_gia_ban) or du_lieu.don_gia_ban <= 0:
+        raise ValueError("Đơn giá bán phải lớn hơn 0")
+
+    ing_ids = {i.ma_nguyen_lieu for i in db.query(Ingredient.ma_nguyen_lieu).all()}
+    seen_ing = set()
+    for b in du_lieu.cong_thuc_bom:
+        if b.ma_nguyen_lieu not in ing_ids:
+            raise ValueError(f"Nguyên liệu #{b.ma_nguyen_lieu} không tồn tại trong kho")
+        if b.ma_nguyen_lieu in seen_ing:
+            raise ValueError(f"Nguyên liệu #{b.ma_nguyen_lieu} bị lặp trong công thức BOM")
+        if not math.isfinite(b.so_luong_tieu_hao) or b.so_luong_tieu_hao <= 0:
+            raise ValueError("Định lượng tiêu hao trong công thức phải lớn hơn 0")
+        seen_ing.add(b.ma_nguyen_lieu)
+
     mon_obj = None
     if du_lieu.ma_mon:
         mon_obj = db.query(MenuItem).filter(MenuItem.ma_mon == du_lieu.ma_mon).first()
+        if not mon_obj:
+            raise LookupError(f"Không tìm thấy món #{du_lieu.ma_mon} để cập nhật")
 
     if mon_obj:
-        mon_obj.ten_mon = du_lieu.ten_mon
-        mon_obj.danh_muc = du_lieu.danh_muc
-        mon_obj.don_gia_ban = du_lieu.don_gia_ban
+        mon_obj.ten_mon = ten_mon
+        mon_obj.danh_muc = (du_lieu.danh_muc or "Khác").strip()
+        mon_obj.don_gia_ban = round(float(du_lieu.don_gia_ban), 2)
         db.query(RecipeBOM).filter(RecipeBOM.ma_mon == mon_obj.ma_mon).delete()
     else:
         mon_obj = MenuItem(
-            ten_mon=du_lieu.ten_mon,
-            danh_muc=du_lieu.danh_muc,
-            don_gia_ban=du_lieu.don_gia_ban,
+            ten_mon=ten_mon,
+            danh_muc=(du_lieu.danh_muc or "Khác").strip(),
+            don_gia_ban=round(float(du_lieu.don_gia_ban), 2),
             trang_thai=True,
         )
         db.add(mon_obj)
-        db.commit()
-        db.refresh(mon_obj)
+        db.flush()
 
     for b in du_lieu.cong_thuc_bom:
         db.add(
             RecipeBOM(
                 ma_mon=mon_obj.ma_mon,
                 ma_nguyen_lieu=b.ma_nguyen_lieu,
-                so_luong_tieu_hao=b.so_luong_tieu_hao,
+                so_luong_tieu_hao=round(float(b.so_luong_tieu_hao), 6),
                 ghi_chu=b.ghi_chu,
             )
         )
     db.commit()
 
-    tat_ca_mon = lay_thuc_don_kem_dinh_muc_bom(db)
-    for m in tat_ca_mon:
-        if m.ma_mon == mon_obj.ma_mon:
-            return m
-    raise ValueError("Không thể tải lại món vừa lưu")
+    kq = _tai_mot_mon_kem_bom(db, mon_obj.ma_mon)
+    if kq is None:
+        raise ValueError("Không thể tải lại món vừa lưu")
+    return kq
+
+
+def cap_nhat_trang_thai_mon_an(db: Session, ma_mon: int, trang_thai: bool) -> MonAnKemDinhMucBomOut:
+    """Ngừng bán (trang_thai=False) hoặc mở bán lại (trang_thai=True) một món đồ uống."""
+    khoi_tao_thuc_don_va_dinh_muc_bom(db)
+    mon_obj = db.query(MenuItem).filter(MenuItem.ma_mon == ma_mon).first()
+    if not mon_obj:
+        raise LookupError(f"Không tìm thấy món #{ma_mon}")
+    mon_obj.trang_thai = bool(trang_thai)
+    db.commit()
+
+    kq = _tai_mot_mon_kem_bom(db, ma_mon)
+    if kq is None:
+        raise LookupError(f"Không tìm thấy món #{ma_mon}")
+    return kq
 
 
 def ghi_nhan_hoa_don_pos_va_tru_kho(
@@ -1026,26 +1077,48 @@ def ghi_nhan_hoa_don_pos_va_tru_kho(
     du_lieu: YeuCauTaoHoaDonPos,
 ) -> KetQuaMoPhongBom:
     """
-    Ghi nhận hóa đơn bán hàng POS thực tế:
-      1. Lưu chi tiết từng món bán vào bảng `lich_su_ban_hang`.
-      2. Bóc tách định mức BOM ra lượng nguyên liệu tiêu hao.
-      3. Tự động trừ tồn kho thực tế và trừ tồn lô hàng theo nguyên tắc hết hạn trước xuất trước (FEFO).
-      4. Cộng dồn vào bảng `tieu_hao_nguyen_lieu_ngay` của ngày bán.
+    Ghi nhận hóa đơn bán hàng POS thực tế (nguyên tử & chống ghi trùng):
+      1. Kiểm tra mã hóa đơn trùng -> trả DuplicatePosInvoiceError (409 Conflict).
+      2. Lưu chi tiết từng món bán vào bảng `lich_su_ban_hang`.
+      3. Bóc tách định mức BOM ra lượng nguyên liệu tiêu hao.
+      4. Tự động trừ tồn kho thực tế và trừ tồn lô hàng theo nguyên tắc hết hạn trước xuất trước (FEFO).
+      5. Cộng dồn vào bảng `tieu_hao_nguyen_lieu_ngay` của ngày bán.
     """
+    if not du_lieu.danh_sach_mon_ban:
+        raise ValueError("Hóa đơn bán hàng phải có ít nhất một món")
+
     khoi_tao_thuc_don_va_dinh_muc_bom(db)
     ngay_ban = du_lieu.ngay_ban or date.today()
-    ma_hd = du_lieu.ma_hoa_don_pos or f"POS-{ngay_ban.strftime('%Y%m%d')}-{datetime.now().strftime('%H%M%S')}"
+    ca_ban = (du_lieu.ca_ban or "SANG").strip().upper()
+    if ca_ban not in VALID_CA_BAN:
+        raise ValueError(f"Ca bán không hợp lệ. Phải thuộc: {', '.join(sorted(VALID_CA_BAN))}")
+
+    ma_hd = (du_lieu.ma_hoa_don_pos or "").strip() or f"POS-{ngay_ban.strftime('%Y%m%d')}-{datetime.now().strftime('%H%M%S')}"
+
+    # Chống ghi trùng phiếu bán hàng (Idempotency -> 409 Conflict)
+    da_ton_tai = (
+        db.query(LichSuBanHang.ma_ban_hang)
+        .filter(LichSuBanHang.ma_hoa_don_pos == ma_hd)
+        .first()
+    )
+    if da_ton_tai is not None:
+        raise DuplicatePosInvoiceError(
+            f"Hóa đơn POS '{ma_hd}' đã được ghi nhận trước đó, không trừ kho trùng."
+        )
+
     bang_mon = {m.ma_mon: m for m in db.query(MenuItem).all()}
 
     for item in du_lieu.danh_sach_mon_ban:
         mon_obj = bang_mon.get(item.ma_mon)
         if not mon_obj:
             raise ValueError(f"Mã món #{item.ma_mon} không tồn tại")
+        if not mon_obj.trang_thai:
+            raise ValueError(f"Món '{mon_obj.ten_mon}' hiện đang ngừng bán")
         db.add(
             LichSuBanHang(
                 ma_hoa_don_pos=ma_hd,
                 ngay_ban=ngay_ban,
-                ca_ban=du_lieu.ca_ban,
+                ca_ban=ca_ban,
                 ma_mon=item.ma_mon,
                 so_luong_ly=item.so_luong_ly,
                 don_gia_ban=mon_obj.don_gia_ban,
@@ -1061,6 +1134,7 @@ def ghi_nhan_hoa_don_pos_va_tru_kho(
             cap_nhat_xuat_kho=True,
             ma_tham_chieu=ma_hd,
         ),
+        auto_commit=False,
     )
 
     for nl_tieu_hao in ket_qua_bom.danh_sach_nguyen_lieu_tieu_hao:
@@ -1094,6 +1168,14 @@ def ghi_nhan_hoa_don_pos_va_tru_kho(
                 )
             )
     db.commit()
+
+    # Nếu có nguyên liệu mới (< 42 ngày dữ liệu), cập nhật lại dự báo kết hợp (KET_HOP)
+    try:
+        from app.services.dich_vu_du_bao_ai import cap_nhat_du_bao_uoc_luong_cho_nguyen_lieu_moi
+        cap_nhat_du_bao_uoc_luong_cho_nguyen_lieu_moi(db)
+    except Exception:
+        pass
+
     return ket_qua_bom
 
 

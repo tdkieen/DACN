@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import engine, Base, SessionLocal, get_db
 from app.core.dong_bo_postgres import chuyen_du_lieu_sqlite_sang_postgres, dong_bo_bang_chu_hoa_pgadmin
+import app.models  # noqa: F401 - đảm bảo toàn bộ bảng SQLAlchemy được nạp trước create_all
 from app.api.v1.api import api_router
 from app.seed.seed_data import seed_database
 from app.services.scheduler_service import scheduler_service
@@ -62,7 +63,8 @@ app = FastAPI(
     * **Kế hoạch Bổ sung ROP & Hybrid Multi-Model AI Agent (Tuần 7 & 9):** Dynamic ROP, Lot-Sizing MOQ, Gemini Function Calling 4 Tools an toàn, nhật ký suy luận chi tiết.
     * **Workflow Phê duyệt Human-in-the-loop (Tuần 8):** Điều chỉnh số lượng trực tiếp (`PUT /proposals/{id}/details`), tính lại tổng tiền, chốt trạng thái không sửa lại, bắt buộc lý do từ chối, lịch sử duyệt bất biến.
     * **Tích hợp End-to-End Đơn mua hàng & Nhập kho (Tuần 10):** Tự động sinh `DON_MUA_HANG` theo từng NCC, cập nhật trạng thái (`PATCH /proposals/orders/{id}`), nhận hàng & nhập kho nguyên tử (`POST /proposals/orders/{id}/receive`), cập nhật tồn kho & Dashboard tức thì.
-    * **Bảo mật RBAC, Vận hành & Kiểm thử tự động (Tuần 11 – 12):** JWT + phân quyền 3 vai trò (`QUAN_LY`, `NHAN_VIEN_KHO`, `ADMIN`), tác vụ nền định kỳ, kiểm tra sức khỏe `/health` & `/api/v1/system/status`.
+    * **Bảo mật RBAC, Vận hành & Kiểm thử tự động (Tuần 11 – 12):** JWT + phân quyền 3 vai trò (`QUAN_LY`, `NHAN_VIEN_KHO`, `ADMIN`), quản lý tài khoản (`GET/POST/PATCH /auth/users`), tác vụ nền định kỳ, kiểm tra sức khỏe `/health` & `/api/v1/system/status`.
+    * **Vận hành Quán mới & Bán hàng Chatbox:** Thông tin quán & tiến độ thiết lập 4 bước (`/cua-hang`, `/cua-hang/trang-thai-thiet-lap`), Thực đơn & ngừng bán món (`PATCH /dinh-muc-bom/thuc-don-bom/{id}/trang-thai`), Chatbox bán hàng xem trước không tự trừ kho (`POST /ban-hang/chat`), chống ghi trùng hóa đơn POS (`409 Conflict`), số ly ước lượng & chế độ dự báo quán mới (`GET/PUT /du-bao-ai/so-ly-uoc-luong`, `ML` / `UOC_LUONG` / `KET_HOP`).
     """,
     version="2.0.0",
     lifespan=lifespan,
