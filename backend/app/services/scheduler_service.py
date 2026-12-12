@@ -7,7 +7,7 @@ Tuần 11: Dịch vụ Tác vụ Nền (Background Jobs) & Kiểm tra Sức kh�
 from __future__ import annotations
 
 import threading
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Dict, Optional
 
 from sqlalchemy.orm import Session
@@ -16,6 +16,7 @@ from app.core.config import settings
 from app.core.database import SessionLocal
 from app.services.dashboard_service import get_active_alerts, get_dashboard_stats
 from app.services.dich_vu_du_bao_ai import kiem_tra_va_lam_moi_du_bao_ai
+from app.services.dich_vu_sinh_du_lieu_ngay import sinh_du_lieu_ban_hang_hang_ngay
 from app.services.proposal_service import cleanup_empty_proposals
 
 
@@ -31,8 +32,21 @@ class BackgroundSchedulerService:
         self.run_count: int = 0
 
     def run_maintenance_once(self, db: Session) -> Dict[str, Any]:
-        """Thực thi một lượt bảo trì, kiểm tra độ tươi dự báo ML & quét ROP an toàn."""
+        """Thực thi một lượt bảo trì, tùy chọn sinh dữ liệu bán hàng hằng ngày, làm mới dự báo ML & quét ROP."""
         cleanup_empty_proposals(db)
+
+        daily_sim_result: Optional[Dict[str, Any]] = None
+        if settings.DAILY_DATA_SIMULATION_ENABLED and datetime.now().hour >= settings.DAILY_DATA_SIMULATION_HOUR:
+            try:
+                daily_sim_result = sinh_du_lieu_ban_hang_hang_ngay(
+                    db,
+                    ngay=date.today(),
+                    bo_qua_neu_da_co=True,
+                    lam_moi_du_bao=False,
+                )
+            except Exception as e:
+                daily_sim_result = {"da_sinh_moi": False, "loi": str(e)}
+
         forecast_health = kiem_tra_va_lam_moi_du_bao_ai(db, tu_dong_huan_luyen_lai=True)
         stats = get_dashboard_stats(db)
         alerts = get_active_alerts(db)
@@ -51,6 +65,7 @@ class BackgroundSchedulerService:
             "du_bao_ai_tuoi": forecast_health["so_nguyen_lieu_du_bao_tuoi"],
             "du_bao_ai_da_lam_moi": forecast_health["da_lam_moi"],
             "ngay_du_bao_moi_nhat": forecast_health["ngay_du_bao_moi_nhat"],
+            "sinh_du_lieu_ngay": daily_sim_result,
         }
         self.last_run_at = datetime.now()
         self.last_summary = summary

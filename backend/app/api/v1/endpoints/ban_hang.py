@@ -5,7 +5,7 @@ from app.api.deps import require_roles
 from app.core.database import get_db
 from app.models.user import User
 from app.schemas.ban_hang import PhanHoiChatBanHangOut, YeuCauChatBanHang
-from app.services.dich_vu_ban_hang_chat import xu_ly_chat_ban_hang
+from app.services.dich_vu_chat_ban_hang import xu_ly_chat_ban_hang
 
 router = APIRouter()
 

@@ -1,8 +1,8 @@
 """Từ điển thuật ngữ dễ hiểu cho người không quen quản lý kho.
 
 Nhãn hiển thị (cột 1) thay cho thuật ngữ gốc trên giao diện; câu giải thích (cột 2) hiện trong tooltip ⓘ.
-Nội dung giải thích là bản nháp để giao diện chạy được; Trường (AI & Data) sẽ viết bản chính thức,
-khi đó chỉ cần sửa chuỗi trong GLOSSARY, không phải đụng tới các trang.
+Nội dung giải thích chính thức (Ngô Kế Nhật Trường – AI & Data): mỗi thuật ngữ gồm 1 câu ngắn dễ hiểu kèm ví dụ thực tế quán cà phê.
+Đồng bộ với `backend/app/services/tu_dien_thuat_ngu.py` để giao diện và Chatbox AI giải thích nhất quán.
 """
 
 from __future__ import annotations
@@ -13,41 +13,63 @@ from datetime import date, timedelta
 GLOSSARY: dict[str, tuple[str, str]] = {
     "rop": (
         "Mức cần đặt thêm",
-        "Khi tồn kho xuống bằng hoặc dưới mức này thì nên đặt hàng ngay, để hàng về kịp trước khi hết. "
-        "Ví dụ: mỗi ngày dùng 2 kg, nhà cung cấp giao sau 3 ngày, dự phòng 2 kg → mức cần đặt thêm = 2 × 3 + 2 = 8 kg.",
+        "Ngưỡng tồn kho báo hiệu cần đặt hàng ngay để hàng về kịp trước khi hết, tính bằng lượng dùng mỗi ngày nhân thời gian giao cộng lượng dự phòng. "
+        "Ví dụ: mỗi ngày dùng 2 kg cà phê, nhà cung cấp giao trong 3 ngày, giữ dự phòng 2 kg → tồn xuống 8 kg là cần đặt thêm.",
     ),
     "safety_stock": (
         "Lượng dự phòng",
-        "Lượng hàng giữ thêm để không bị hết khi bán chạy bất ngờ hoặc nhà cung cấp giao trễ. "
-        "Ví dụ: giữ thêm 2 kg cà phê dù dự báo chỉ cần 6 kg.",
+        "Lượng nguyên liệu giữ thêm trong kho để quán không bị thiếu hàng khi khách đông đột xuất hoặc nhà cung cấp giao trễ. "
+        "Ví dụ: dự kiến 3 ngày dùng 6 kg cà phê nhưng vẫn giữ thêm 2 kg dự phòng cho cuối tuần bán chạy.",
+    ),
+    "ton_toi_da": (
+        "Tồn tối đa",
+        "Mức tồn kho cao nhất nên giữ cho một nguyên liệu nhằm tránh đọng vốn và hạn chế hàng quá hạn bỏ đi. "
+        "Ví dụ: sữa tươi chỉ nên giữ tối đa 30 hộp (đủ dùng khoảng 5–6 ngày) thay vì nhập 100 hộp dễ bị hết hạn.",
     ),
     "mcdm": (
         "Điểm tổng hợp",
-        "Điểm 0 đến 100 chấm cho mỗi nhà cung cấp, gộp giá (40%), thời gian giao (30%), chất lượng (15%) và uy tín (15%). "
-        "Điểm càng cao càng nên chọn.",
+        "Điểm từ 0 đến 100 chấm tự động cho mỗi nhà cung cấp dựa trên giá (40%), thời gian giao (30%), chất lượng (15%) và uy tín (15%) — điểm càng cao càng nên chọn. "
+        "Ví dụ: NCC A đạt 87 điểm, NCC B đạt 79 điểm → hệ thống ưu tiên gợi ý NCC A.",
     ),
     "moq": (
         "Mua tối thiểu",
-        "Số lượng ít nhất nhà cung cấp chịu bán trong một lần đặt. "
-        "Ví dụ: cần 3 hộp nhưng mua tối thiểu là 6 hộp thì phải đặt 6 hộp.",
+        "Số lượng ít nhất nhà cung cấp yêu cầu cho mỗi lần đặt hàng; nếu quán cần ít hơn, hệ thống tự làm tròn lên mức này. "
+        "Ví dụ: kho chỉ cần thêm 4 hộp sữa nhưng mua tối thiểu là 6 hộp thì phiếu đề xuất sẽ đặt 6 hộp.",
     ),
     "lead_time": (
         "Thời gian giao",
-        "Số ngày từ lúc đặt hàng tới lúc hàng về quán. Ví dụ: đặt thứ Hai, giao thứ Năm → 3 ngày.",
+        "Số ngày tính từ lúc gửi đơn đặt hàng đến khi nguyên liệu được giao tới quán. "
+        "Ví dụ: đặt hàng sáng thứ Hai, thứ Tư hàng về kho → thời gian giao là 2 ngày.",
     ),
     "fefo": (
         "Hết hạn trước, dùng trước",
-        "Khi xuất kho, lô có hạn sử dụng gần nhất được trừ trước để không bị bỏ hàng hết hạn. "
-        "Ví dụ: còn 2 lô sữa hạn 10/12 và 20/12 thì dùng lô 10/12 trước.",
+        "Khi xuất kho bán hàng, hệ thống tự động trừ lô có hạn sử dụng gần nhất trước để tránh bỏ hàng quá hạn. "
+        "Ví dụ: kho còn lô sữa hạn 15/12 và lô hạn 25/12 → hệ thống tự trừ lô 15/12 trước.",
     ),
     "gia_von": (
         "Giá vốn mỗi ly",
-        "Tổng tiền nguyên liệu để pha một ly theo công thức. Ví dụ: 18 g cà phê + 30 ml sữa đặc ≈ 7.500 ₫.",
+        "Tổng tiền nguyên liệu cần để pha một ly đồ uống theo công thức, giúp quán biết lãi gộp từng món. "
+        "Ví dụ: 20 g cà phê + 30 ml sữa đặc + 1 ly nhựa hết khoảng 8.500 ₫, bán 35.000 ₫ sẽ lãi gộp 26.500 ₫.",
     ),
     "uoc_luong": (
         "Dự báo ước lượng",
-        "Quán chưa đủ 42 ngày bán hàng nên hệ thống dùng số ly ước tính mỗi ngày do bạn nhập nhân với công thức. "
-        "Đủ dữ liệu, hệ thống tự chuyển sang mô hình học máy.",
+        "Khi quán mới mở chưa đủ 42 ngày bán hàng, hệ thống nhân số ly ước tính mỗi ngày bạn nhập với công thức, rồi tự chuyển sang mô hình AI khi đủ dữ liệu. "
+        "Ví dụ: ước tính bán 30 ly bạc xỉu/ngày (20 g cà phê/ly) → dự báo tạm cần 0,6 kg cà phê/ngày.",
+    ),
+    "che_do_ket_hop": (
+        "Dự báo kết hợp",
+        "Khi quán đã có từ 1 đến 41 ngày bán hàng thật, hệ thống pha trộn dần giữa số bán thực tế và số ước lượng ban đầu cho tới khi đủ 42 ngày để chạy mô hình AI. "
+        "Ví dụ: sau 21 ngày bán thật, hệ thống lấy 50% theo thực tế và 50% theo ước lượng ban đầu.",
+    ),
+    "bom": (
+        "Công thức pha chế",
+        "Bảng định lượng nguyên liệu cần để pha đúng 1 ly đồ uống, giúp hệ thống tự động trừ kho chính xác khi bán hàng. "
+        "Ví dụ: 1 ly Bạc Xỉu gồm 20 g cà phê, 40 ml sữa đặc, 60 ml sữa tươi và 1 ly nhựa.",
+    ),
+    "pos": (
+        "Phiếu bán hàng",
+        "Bản ghi số ly đã bán theo từng ca (sáng, chiều, tối) để tính doanh thu và trừ nguyên liệu khỏi kho theo công thức. "
+        "Ví dụ: ca sáng bán 30 bạc xỉu, 12 đen đá → bấm Xác nhận để ghi 1 phiếu và trừ kho đúng 1 lần.",
     ),
 }
 
@@ -62,6 +84,7 @@ _PLAIN = [
     ("Lead time", "Thời gian giao"),
     ("lead time", "thời gian giao"),
     ("điểm đặt hàng lại (ROP)", "mức cần đặt thêm"),
+    ("Điểm ROP", "Mức cần đặt thêm"),
     ("Sắp chạm ROP", "Sắp tới mức cần đặt"),
     ("dưới ROP", "dưới mức cần đặt thêm"),
     ("ROP", "mức cần đặt thêm"),

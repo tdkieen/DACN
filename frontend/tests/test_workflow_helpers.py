@@ -122,3 +122,21 @@ def test_permissions_for_new_pages():
     assert CAN_APPROVE == {"QUAN_LY"}
     assert "ADMIN" not in CAN_RECEIVE and "NHAN_VIEN_KHO" in CAN_RECEIVE
     assert CAN_RUN_AGENT == {"QUAN_LY"}
+
+
+# ---------- Từ điển thuật ngữ tooltip ----------
+
+def test_glossary_covers_required_terms_with_examples():
+    from frontend import glossary as gl
+
+    required_keys = {
+        "rop", "safety_stock", "ton_toi_da", "mcdm", "moq",
+        "lead_time", "fefo", "gia_von", "uoc_luong", "che_do_ket_hop", "bom", "pos",
+    }
+    assert required_keys.issubset(gl.GLOSSARY.keys())
+    for key in required_keys:
+        lbl, desc = gl.GLOSSARY[key]
+        assert lbl.strip(), f"Thiếu nhãn hiển thị cho {key}"
+        assert desc.strip(), f"Thiếu câu giải thích cho {key}"
+        assert "Ví dụ:" in desc, f"Giải thích cho {key} cần kèm ví dụ cụ thể"
+

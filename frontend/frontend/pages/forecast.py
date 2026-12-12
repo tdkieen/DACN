@@ -155,7 +155,7 @@ def replenishment() -> rx.Component:
         rx.text("Từ dự báo đến lượng cần mua", font_size="16px", font_weight="600", color=t.INK),
         rx.grid(
             step(r["demand"], "Nhu cầu 7 ngày"),
-            step(r["safety"], "Tồn an toàn"),
+            step(r["safety"], "Lượng dự phòng"),
             step(r["current"], "Tồn hiện tại"),
             step(r["incoming"], "Hàng đang về"),
             step(r["need"], "Đề xuất bổ sung", highlight=True),

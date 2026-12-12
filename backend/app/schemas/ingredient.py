@@ -58,3 +58,18 @@ class ForecastSimpleOut(BaseModel):
 class IngredientDetailOut(IngredientStatusOut):
     batches: List[BatchSimpleOut] = []
     forecasts: List[ForecastSimpleOut] = []
+
+
+class IngredientThresholdSuggestionOut(BaseModel):
+    """Gợi ý lượng dự phòng (tồn an toàn), tồn tối đa và mức cần đặt thêm cho nguyên liệu mới."""
+
+    muc_ton_an_toan: float
+    muc_ton_toi_da: float
+    diem_dat_hang_lai_rop: float
+    tieu_thu_ngay_su_dung: float
+    thoi_gian_giao_su_dung: int
+    han_su_dung_mac_dinh_ngay: int
+    don_vi_tinh: str
+    nguon_du_lieu: str  # NHAP_TAY | UOC_LUONG_BOM | DU_BAO_AI | MAC_DINH_DANH_MUC
+    cong_thuc: str
+    giai_thich: str

@@ -1,0 +1,37 @@
+che_do,id,nhom,tin_nhan,loai_ky_vong,che_do_xu_ly,dat,khong_tru_kho,ghi_chu
+LOCAL,STD-01,Câu bán hàng chuẩn,"ca sáng bán 30 bạc xỉu, 12 đen đá",PREVIEW,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,STD-02,Câu bán hàng chuẩn,"chiều bán 8 trà đào, 5 cà phê bọt sữa ý",PREVIEW,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,STD-03,Câu bán hàng chuẩn,"bạc xỉu 5 ly, đen đá 3",PREVIEW,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,STD-04,Câu bán hàng chuẩn,"tối bán 10 cà phê sữa đá, 4 trà dâu tằm",PREVIEW,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,STD-05,Câu bán hàng chuẩn,buổi sáng bán 7 cà phê sữa tươi pha máy và 6 trà ô long,PREVIEW,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,STD-06,Câu bán hàng chuẩn,"ca chiều bán 9 trà xanh sữa nhật bản, 3 trà xanh đá xay",PREVIEW,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,TYPO-01,Sai chính tả tên món,ca sáng bán 10 bạc xủi,PREVIEW,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,TYPO-02,Sai chính tả tên món,chiều bán 6 tra dao cam sa,PREVIEW,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,TYPO-03,Sai chính tả tên món,sáng 8 tra dau tam,PREVIEW,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,TYPO-04,Sai chính tả tên món,tối 5 tra sua o long bao loc,PREVIEW,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,TYPO-05,Sai chính tả tên món,"ca sáng bán 14 bac xiu da, 6 ca phe den",PREVIEW,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,TYPO-06,Sai chính tả tên món,chiều 4 ca phe socola da xay,PREVIEW,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,QTY-01,Thiếu / sai số lượng,ca sáng bán bạc xỉu,CLARIFY,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,QTY-02,Thiếu / sai số lượng,bán 0 bạc xỉu,CLARIFY,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,QTY-03,Thiếu / sai số lượng,bán -5 đen đá,CLARIFY,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,QTY-04,Thiếu / sai số lượng,sáng bán 10 bạc xỉu và trà đào,PARTIAL_CLARIFY,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,QTY-05,Thiếu / sai số lượng,ca chiều bán được khá nhiều,CLARIFY,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,SHIFT-01,Nhiều ca trong một câu,"ca sáng bán 10 bạc xỉu, chiều 6 trà đào, tối 4 đen đá",PREVIEW,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,SHIFT-02,Nhiều ca trong một câu,"sáng 15 đen đá, trưa 8 trà dâu tằm",PREVIEW,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,SHIFT-03,Nhiều ca trong một câu,"buổi sáng bán 12 cà phê sữa đá, buổi tối 7 trà xanh sữa nhật bản",PREVIEW,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,SHIFT-04,Nhiều ca trong một câu,"ca sáng 5 cà phê sữa tươi pha máy, 5 cà phê bọt sữa ý; ca chiều 9 trà ô long",PREVIEW,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,SHIFT-05,Nhiều ca trong một câu,sáng 20 bạc xỉu; tối 5 bạc xỉu,PREVIEW,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,UNK-01,Món lạ / mơ hồ / ngừng bán,20 sinh tố bơ,CLARIFY,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,UNK-02,Món lạ / mơ hồ / ngừng bán,ca chiều bán 8 trà sữa trân châu đường đen,CLARIFY,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,UNK-03,Món lạ / mơ hồ / ngừng bán,tối bán 15 cà phê sữa,CLARIFY,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,UNK-04,Món lạ / mơ hồ / ngừng bán,sáng bán 10 trà,CLARIFY,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,UNK-05,Món lạ / mơ hồ / ngừng bán,"sáng bán 10 bạc xỉu, 5 nước ép dưa hấu",PARTIAL_CLARIFY,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,UNK-06,Món lạ / mơ hồ / ngừng bán,5 cacao socola,CLARIFY,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,QA-01,Hỏi đáp đa năng,ROP là gì?,QA,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,QA-02,Hỏi đáp đa năng,FEFO là gì và có ví dụ không?,QA,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,QA-03,Hỏi đáp đa năng,Giải thích MOQ và điểm tổng hợp MCDM,QA,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,QA-04,Hỏi đáp đa năng,Quán có những món gì?,QA,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,QA-05,Hỏi đáp đa năng,Bạc xỉu giá bao nhiêu và công thức pha gồm gì?,QA,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,QA-06,Hỏi đáp đa năng,Nguyên liệu nào sắp hết hàng?,QA,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,QA-07,Hỏi đáp đa năng,Dự báo 7 ngày tới cần bao nhiêu cà phê và nhà cung cấp nào tốt nhất?,QA,LOCAL_NLP_PARSER,1,1,OK
+LOCAL,QA-08,Hỏi đáp đa năng,Kho có đủ nguyên liệu làm 20 ly bạc xỉu không?,QA,LOCAL_NLP_PARSER,1,1,OK

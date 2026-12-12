@@ -1,3 +1,4 @@
+from datetime import date
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from typing import List, Optional
@@ -23,6 +24,7 @@ from app.services.dich_vu_dinh_muc_bom import (
     luu_mon_an_kem_dinh_muc_bom,
     mo_phong_boc_tach_bom,
     ghi_nhan_hoa_don_pos_va_tru_kho,
+    lay_lich_su_ban_hang_7_ngay_tu_chu_nhat,
     lay_lich_su_ban_hang_pos,
     chay_quy_trinh_boc_tach_bom,
     lay_bao_cao_chat_luong_du_lieu,
@@ -130,10 +132,35 @@ def tao_hoa_don_ban_hang_pos(
 def doc_lich_su_ban_hang_pos(
     ma_mon: Optional[int] = Query(None, description="Lọc theo mã món đồ uống"),
     ca_ban: Optional[str] = Query(None, description="Lọc theo ca bán: SANG, CHIEU, TOI"),
+    tu_ngay: Optional[date] = Query(None, description="Lọc từ ngày (YYYY-MM-DD)"),
+    den_ngay: Optional[date] = Query(None, description="Lọc đến ngày (YYYY-MM-DD)"),
     gioi_han: int = Query(30, ge=5, le=200),
     db: Session = Depends(get_db),
 ):
-    return lay_lich_su_ban_hang_pos(db, ma_mon=ma_mon, ca_ban=ca_ban, gioi_han=gioi_han)
+    return lay_lich_su_ban_hang_pos(
+        db,
+        ma_mon=ma_mon,
+        ca_ban=ca_ban,
+        gioi_han=gioi_han,
+        tu_ngay=tu_ngay,
+        den_ngay=den_ngay,
+    )
+
+
+@router.get(
+    "/lich-su-7-ngay-tu-chu-nhat",
+    summary="Lịch sử bán hàng trong vòng 7 ngày liên tiếp tính từ Chủ nhật (CN → T7)",
+)
+def doc_lich_su_ban_hang_7_ngay_tu_chu_nhat(
+    ngay_tham_chieu: Optional[date] = Query(None, description="Ngày bất kỳ trong tuần cần xem (mặc định hôm nay)"),
+    gioi_han_chi_tiet: int = Query(200, ge=10, le=500),
+    db: Session = Depends(get_db),
+):
+    return lay_lich_su_ban_hang_7_ngay_tu_chu_nhat(
+        db,
+        ngay_tham_chieu=ngay_tham_chieu,
+        gioi_han_chi_tiet=gioi_han_chi_tiet,
+    )
 
 
 @router.post(

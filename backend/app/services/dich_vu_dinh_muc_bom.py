@@ -1179,13 +1179,27 @@ def ghi_nhan_hoa_don_pos_va_tru_kho(
     return ket_qua_bom
 
 
+NHAN_THU_TUAN = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"]
+
+
+def tinh_khoang_7_ngay_tu_chu_nhat(ngay_tham_chieu: Optional[date] = None) -> Tuple[date, date]:
+    """Trả về cặp (Chủ nhật đầu tuần, Thứ 7 cuối tuần) — đúng 7 ngày liên tiếp tính từ Chủ nhật."""
+    ref = ngay_tham_chieu or date.today()
+    so_ngay_tu_cn = (ref.weekday() + 1) % 7  # CN=0, T2=1, ..., T7=6
+    chu_nhat = ref - timedelta(days=so_ngay_tu_cn)
+    thu_bay = chu_nhat + timedelta(days=6)
+    return chu_nhat, thu_bay
+
+
 def lay_lich_su_ban_hang_pos(
     db: Session,
     ma_mon: Optional[int] = None,
     ca_ban: Optional[str] = None,
     gioi_han: int = 50,
+    tu_ngay: Optional[date] = None,
+    den_ngay: Optional[date] = None,
 ) -> List[LichSuBanHangOut]:
-    """Lấy danh sách lịch sử đơn bán hàng POS đã qua làm sạch và bóc tách định mức BOM."""
+    """Lấy danh sách lịch sử đơn bán hàng POS đã qua làm sạch và bóc tách định mức BOM (hỗ trợ lọc theo khoảng ngày)."""
     khoi_tao_thuc_don_va_dinh_muc_bom(db)
     bang_mon = {m.ma_mon: m.ten_mon for m in db.query(MenuItem).all()}
     truy_van = db.query(LichSuBanHang)
@@ -1193,6 +1207,10 @@ def lay_lich_su_ban_hang_pos(
         truy_van = truy_van.filter(LichSuBanHang.ma_mon == ma_mon)
     if ca_ban:
         truy_van = truy_van.filter(LichSuBanHang.ca_ban == ca_ban)
+    if tu_ngay:
+        truy_van = truy_van.filter(LichSuBanHang.ngay_ban >= tu_ngay)
+    if den_ngay:
+        truy_van = truy_van.filter(LichSuBanHang.ngay_ban <= den_ngay)
 
     cac_dong = truy_van.order_by(LichSuBanHang.ngay_ban.desc(), LichSuBanHang.ma_ban_hang.desc()).limit(gioi_han).all()
     return [
@@ -1210,3 +1228,87 @@ def lay_lich_su_ban_hang_pos(
         )
         for r in cac_dong
     ]
+
+
+def lay_lich_su_ban_hang_7_ngay_tu_chu_nhat(
+    db: Session,
+    ngay_tham_chieu: Optional[date] = None,
+    gioi_han_chi_tiet: int = 200,
+) -> Dict[str, Any]:
+    """Tổng hợp lịch sử bán hàng trong vòng 7 ngày liên tiếp tính từ Chủ nhật (CN -> T7)."""
+    khoi_tao_thuc_don_va_dinh_muc_bom(db)
+    tu_ngay, den_ngay = tinh_khoang_7_ngay_tu_chu_nhat(ngay_tham_chieu)
+    bang_mon = {m.ma_mon: m.ten_mon for m in db.query(MenuItem).all()}
+
+    rows = (
+        db.query(LichSuBanHang)
+        .filter(
+            LichSuBanHang.ngay_ban >= tu_ngay,
+            LichSuBanHang.ngay_ban <= den_ngay,
+        )
+        .order_by(LichSuBanHang.ngay_ban.desc(), LichSuBanHang.ma_ban_hang.desc())
+        .all()
+    )
+
+    by_day: Dict[date, Dict[str, Any]] = {}
+    for offset in range(7):
+        d = tu_ngay + timedelta(days=offset)
+        by_day[d] = {
+            "ngay": d.isoformat(),
+            "nhan_thu": NHAN_THU_TUAN[d.weekday()],
+            "invoices": set(),
+            "tong_so_ly": 0.0,
+            "tong_doanh_thu": 0.0,
+        }
+
+    all_invoices = set()
+    tong_ly = 0.0
+    tong_doanh_thu = 0.0
+    for r in rows:
+        all_invoices.add(r.ma_hoa_don_pos)
+        tong_ly += float(r.so_luong_ly or 0.0)
+        tong_doanh_thu += float(r.thanh_tien or 0.0)
+        bucket = by_day.get(r.ngay_ban)
+        if bucket is not None:
+            bucket["invoices"].add(r.ma_hoa_don_pos)
+            bucket["tong_so_ly"] += float(r.so_luong_ly or 0.0)
+            bucket["tong_doanh_thu"] += float(r.thanh_tien or 0.0)
+
+    theo_ngay = [
+        {
+            "ngay": info["ngay"],
+            "nhan_thu": info["nhan_thu"],
+            "so_phieu": len(info["invoices"]),
+            "tong_so_ly": round(info["tong_so_ly"], 2),
+            "tong_doanh_thu": round(info["tong_doanh_thu"], 0),
+            "co_du_lieu": len(info["invoices"]) > 0,
+        }
+        for _, info in sorted(by_day.items(), key=lambda kv: kv[0])
+    ]
+
+    chi_tiet = [
+        LichSuBanHangOut(
+            ma_ban_hang=r.ma_ban_hang,
+            ma_hoa_don_pos=r.ma_hoa_don_pos,
+            ngay_ban=r.ngay_ban,
+            ca_ban=r.ca_ban,
+            ma_mon=r.ma_mon,
+            ten_mon=bang_mon.get(r.ma_mon, f"Món #{r.ma_mon}"),
+            so_luong_ly=r.so_luong_ly,
+            don_gia_ban=r.don_gia_ban,
+            thanh_tien=r.thanh_tien,
+            da_boc_tach_bom=r.da_boc_tach_bom,
+        ).model_dump(mode="json")
+        for r in rows[:gioi_han_chi_tiet]
+    ]
+
+    return {
+        "tu_ngay": tu_ngay.isoformat(),
+        "den_ngay": den_ngay.isoformat(),
+        "so_ngay_co_du_lieu": sum(1 for x in theo_ngay if x["co_du_lieu"]),
+        "tong_so_phieu": len(all_invoices),
+        "tong_so_ly": round(tong_ly, 2),
+        "tong_doanh_thu": round(tong_doanh_thu, 0),
+        "theo_ngay": theo_ngay,
+        "chi_tiet_phieu": chi_tiet,
+    }

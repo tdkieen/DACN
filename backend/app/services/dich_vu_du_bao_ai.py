@@ -1004,9 +1004,11 @@ def chay_huan_luyen_va_du_bao_ai(
     """
     t0 = time.perf_counter()
 
-    # 1. Đảm bảo dữ liệu chuỗi thời gian Tuần 5 đã tồn tại
+    # 1. Đảm bảo dữ liệu chuỗi thời gian Tuần 5 đã tồn tại (chỉ tự sinh 365 ngày cho bộ dữ liệu demo >= 10 nguyên liệu khi chưa có số ly ước lượng quán mới)
     count_ts = db.query(TieuHaoNguyenLieuNgay).count()
-    if count_ts == 0:
+    has_cold_estimates = db.query(UocLuongBanHang).filter(UocLuongBanHang.so_ly_moi_ngay > 0).count() > 0
+    active_count = db.query(Ingredient).filter(Ingredient.trang_thai == True).count()
+    if count_ts == 0 and not has_cold_estimates and active_count >= 10:
         chay_quy_trinh_boc_tach_bom(db, so_ngay=365)
 
     ingredients = (
@@ -1029,12 +1031,12 @@ def chay_huan_luyen_va_du_bao_ai(
 
     start_forecast_date = date.today() + timedelta(days=1)
 
-    # 2. Huấn luyện từng nguyên liệu
+    # 2. Huấn luyện từng nguyên liệu đủ >= 42 ngày dữ liệu
     ket_qua_tung_nl: List[Dict[str, Any]] = []
     for ing in ingredients:
         records = ts_by_ing.get(ing.ma_nguyen_lieu, [])
         dates, values, missing_cnt = _chuan_hoa_chuoi_nguyen_lieu(records)
-        if len(values) < 42:
+        if len(values) < SO_NGAY_CAN_ML:
             continue
         res = _huan_luyen_va_danh_gia_mot_nguyen_lieu(
             ing=ing,
@@ -1047,7 +1049,49 @@ def chay_huan_luyen_va_du_bao_ai(
         ket_qua_tung_nl.append(res)
 
     if not ket_qua_tung_nl:
-        raise ValueError("Không đủ dữ liệu chuỗi thời gian để huấn luyện mô hình dự báo.")
+        # Chế độ quán mới (< 42 ngày dữ liệu cho toàn bộ nguyên liệu): tự động cập nhật dự báo ước lượng BOM / kết hợp thực tế thay vì báo lỗi
+        updated_cold = cap_nhat_du_bao_uoc_luong_cho_nguyen_lieu_moi(db, chan_troi_du_bao=chan_troi_du_bao)
+        so_ngay_toan_quan, che_do_chung = _tong_hop_so_ngay_toan_quan(db)
+        cold_forecasts = lay_du_bao_7_ngay_tat_ca(db)
+        if updated_cold == 0 and not cold_forecasts:
+            raise ValueError(
+                "Quán chưa đủ 42 ngày dữ liệu bán hàng và chưa có số ly ước lượng. "
+                "Vào trang Dự báo để nhập số ly ước lượng mỗi ngày."
+            )
+        elapsed = round(time.perf_counter() - t0, 3)
+        cold_run = LanChayMoHinhOut(
+            ma_lan_huan_luyen=0,
+            ten_phien_ban="DU_BAO_QUAN_MOI_COLD_START",
+            thoi_gian_chay=datetime.now(),
+            so_nguyen_lieu=len(cold_forecasts),
+            so_ngay_lich_su=so_ngay_toan_quan,
+            so_ngay_train=0,
+            so_ngay_val=0,
+            so_ngay_test=0,
+            chan_troi_du_bao=chan_troi_du_bao,
+            mo_hinh_tot_nhat_pho_bien="KetHop_UocLuong_ThucTe" if che_do_chung == "KET_HOP" else "UocLuong_BOM",
+            baseline_mape_tb=0.0,
+            ml_mape_tb=0.0,
+            baseline_mae_tb=0.0,
+            ml_mae_tb=0.0,
+            baseline_rmse_tb=0.0,
+            ml_rmse_tb=0.0,
+            muc_giam_sai_so_mape_pct=0.0,
+            thoi_gian_xu_ly_giay=elapsed,
+            trang_thai=f"CHE_DO_{che_do_chung}",
+            ghi_chu=(
+                f"Đã có {so_ngay_toan_quan}/{SO_NGAY_CAN_ML} ngày dữ liệu bán hàng. "
+                "Đang dùng dự báo ước lượng theo công thức / kết hợp số bán thật cho tới khi đủ 42 ngày."
+            ),
+        )
+        return BaoCaoTongQuanDuBaoAIOut(
+            lan_huan_luyen=cold_run,
+            bang_xep_hang_mo_hinh=[],
+            danh_sach_du_bao_7_ngay=cold_forecasts,
+            duong_dan_file_du_bao=None,
+            duong_dan_file_so_sanh=None,
+            duong_dan_file_bao_cao_json=None,
+        )
 
     # 3. Tính các chỉ số tổng hợp toàn cục
     baseline_mapes = [r["evaluations"]["Baseline_MA7"]["test"]["mape"] for r in ket_qua_tung_nl]
@@ -1330,26 +1374,45 @@ def lay_du_bao_7_ngay_tat_ca(
     db: Session,
     danh_muc: Optional[str] = None,
 ) -> List[DuBao7NgayNguyenLieuOut]:
-    """Lấy kết quả dự báo 7 ngày tới kèm khoảng tin cậy 95% cho toàn bộ 15 nguyên liệu."""
-    latest = _dam_bao_da_huan_luyen(db)
+    """Lấy kết quả dự báo 7 ngày tới kèm khoảng tin cậy 95% cho toàn bộ nguyên liệu (hỗ trợ cả ML lẫn quán mới < 42 ngày)."""
+    days_by_ing = dem_so_ngay_du_lieu_theo_nguyen_lieu(db)
+    max_days = max(days_by_ing.values()) if days_by_ing else 0
+    has_cold_estimates = db.query(UocLuongBanHang).filter(UocLuongBanHang.so_ly_moi_ngay > 0).count() > 0
+
+    latest = (
+        db.query(LanChayMoHinh)
+        .order_by(LanChayMoHinh.ma_lan_huan_luyen.desc())
+        .first()
+    )
+    if latest is None:
+        if max_days >= SO_NGAY_CAN_ML or (max_days == 0 and not has_cold_estimates and db.query(Ingredient).filter(Ingredient.trang_thai == True).count() >= 10):
+            latest = _dam_bao_da_huan_luyen(db)
+            days_by_ing = dem_so_ngay_du_lieu_theo_nguyen_lieu(db)
+        else:
+            cap_nhat_du_bao_uoc_luong_cho_nguyen_lieu_moi(db)
+    elif max_days < SO_NGAY_CAN_ML:
+        cap_nhat_du_bao_uoc_luong_cho_nguyen_lieu_moi(db)
 
     query = db.query(Ingredient).filter(Ingredient.trang_thai == True)
     if danh_muc:
         query = query.filter(Ingredient.danh_muc == danh_muc)
     ingredients = query.order_by(Ingredient.ma_nguyen_lieu.asc()).all()
 
-    best_evals = {
-        r.ma_nguyen_lieu: r
-        for r in db.query(KetQuaDanhGiaMoHinh)
-        .filter(
-            KetQuaDanhGiaMoHinh.ma_lan_huan_luyen == latest.ma_lan_huan_luyen,
-            KetQuaDanhGiaMoHinh.la_mo_hinh_tot_nhat == True,
-        )
-        .all()
-    }
+    best_evals = (
+        {
+            r.ma_nguyen_lieu: r
+            for r in db.query(KetQuaDanhGiaMoHinh)
+            .filter(
+                KetQuaDanhGiaMoHinh.ma_lan_huan_luyen == latest.ma_lan_huan_luyen,
+                KetQuaDanhGiaMoHinh.la_mo_hinh_tot_nhat == True,
+            )
+            .all()
+        }
+        if latest is not None
+        else {}
+    )
 
     today = date.today()
-    days_by_ing = dem_so_ngay_du_lieu_theo_nguyen_lieu(db)
     results: List[DuBao7NgayNguyenLieuOut] = []
     for ing in ingredients:
         f_rows = (

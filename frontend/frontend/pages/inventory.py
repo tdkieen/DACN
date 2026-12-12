@@ -7,7 +7,7 @@ from frontend.components import rop, ui
 from frontend.components.header import layout
 from frontend.state import CATEGORY_PRESETS, UNIT_PRESETS, State
 
-ING_COLS = [("Nguyên liệu", "27%"), ("Đơn vị", "9.5%"), ("Tồn hiện tại", "15%"), ("An toàn", "12.3%"), ("Trạng thái", "20.6%"), ("Thao tác", "15.6%")]
+ING_COLS = [("Nguyên liệu", "27%"), ("Đơn vị", "9.5%"), ("Tồn hiện tại", "15%"), ("term:safety_stock", "12.3%"), ("Trạng thái", "20.6%"), ("Thao tác", "15.6%")]
 BATCH_COLS = [("Nguyên liệu", "30%"), ("Mã lô NCC", "18%"), ("Nhập / Còn lại", "14%"), ("Ngày nhập", "12%"), ("Hạn sử dụng", "12%"), ("Tình trạng HSD", "14%")]
 TX_COLS = [("Tham chiếu", "18%"), ("Nguyên liệu", "28%"), ("Loại", "16%"), ("Số lượng", "14%"), ("Ghi chú", "24%")]
 RECENT_COLS = [("Tham chiếu", "23%"), ("Nguyên liệu", "33%"), ("Loại", "25%"), ("Số lượng", "19%")]
@@ -104,7 +104,7 @@ def ingredient_panel() -> rx.Component:
         ),
         rx.box(
             rx.box(
-                ui.table_header(ING_COLS),
+                ui.table_header_terms(ING_COLS),
                 rx.cond(
                     State.ingredient_page_rows.length() > 0,
                     rx.foreach(State.ingredient_page_rows, ingredient_row),
@@ -356,9 +356,10 @@ def expiry_watch() -> rx.Component:
     )
 
 
-def num_field(label, field: str, disabled: rx.Var | bool = False) -> rx.Component:
+def num_field(label, field: str, disabled: rx.Var | bool = False, term_key: str | None = None) -> rx.Component:
+    lbl = ui.term(term_key, font_size="13px", font_weight="500", color=t.INK) if term_key else rx.text(label, font_size="13px", font_weight="500", color=t.INK)
     return rx.vstack(
-        rx.text(label, font_size="13px", font_weight="500", color=t.INK),
+        lbl,
         rx.input(
             value=State.ing_form[field],
             on_change=lambda v: State.set_ing_field(field, v),
@@ -567,9 +568,76 @@ def ingredient_dialog() -> rx.Component:
                     gap="12px",
                     width="100%",
                 ),
+                rx.cond(
+                    ~is_restock,
+                    rx.box(
+                        rx.vstack(
+                            rx.hstack(
+                                rx.icon("wand-sparkles", size=14, color=t.PRIMARY),
+                                rx.text("Gợi ý tự động Lượng dự phòng & Tồn tối đa", font_size="12px", font_weight="600", color=t.INK),
+                                align="center",
+                                gap="6px",
+                                spacing="0",
+                            ),
+                            rx.grid(
+                                rx.vstack(
+                                    rx.text("Dùng ước lượng / ngày", font_size="11px", color=t.MUTED),
+                                    rx.input(
+                                        value=State.ing_suggest_usage,
+                                        on_change=State.set_ing_suggest_usage,
+                                        placeholder="Tự ước tính nếu trống",
+                                        size="1",
+                                        width="100%",
+                                    ),
+                                    spacing="1",
+                                    width="100%",
+                                ),
+                                rx.vstack(
+                                    rx.text("Thời gian giao (ngày)", font_size="11px", color=t.MUTED),
+                                    rx.input(
+                                        value=State.ing_suggest_lead,
+                                        on_change=State.set_ing_suggest_lead,
+                                        placeholder="2",
+                                        size="1",
+                                        width="100%",
+                                    ),
+                                    spacing="1",
+                                    width="100%",
+                                ),
+                                rx.box(
+                                    ui.secondary_button(
+                                        "Dùng gợi ý",
+                                        icon="sparkles",
+                                        on_click=State.apply_stock_threshold_suggestion,
+                                        height="30px",
+                                        font_size="12px",
+                                        width="100%",
+                                    ),
+                                    align_self="end",
+                                ),
+                                columns="3",
+                                gap="8px",
+                                width="100%",
+                            ),
+                            rx.cond(
+                                State.ing_suggest_note != "",
+                                rx.text(State.ing_suggest_note, font_size="11.5px", color=t.PRIMARY),
+                                rx.fragment(),
+                            ),
+                            spacing="2",
+                            width="100%",
+                        ),
+                        background=t.SURFACE_MUTED,
+                        border=f"1px solid {t.BORDER}",
+                        border_radius=t.RADIUS_SM,
+                        padding="10px 12px",
+                        width="100%",
+                    ),
+                    rx.fragment(),
+                ),
                 rx.grid(
-                    num_field("Tồn an toàn", "muc_ton_an_toan", disabled=is_restock),
-                    num_field("Tồn tối đa", "muc_ton_toi_da", disabled=is_restock),
+                    num_field("Lượng dự phòng", "muc_ton_an_toan", disabled=is_restock, term_key="safety_stock"),
+                    num_field("Tồn tối đa", "muc_ton_toi_da", disabled=is_restock, term_key="ton_toi_da"),
                     num_field(
                         rx.cond(is_restock, "Số lượng nhập thêm", "Tồn hiện tại"),
                         "ton_kho_hien_tai",

@@ -72,6 +72,20 @@ class Settings:
     SCHEDULER_ENABLED: bool = os.getenv("SCHEDULER_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on")
     SCHEDULER_INTERVAL_MINUTES: int = int(os.getenv("SCHEDULER_INTERVAL_MINUTES", "60"))
 
+    @property
+    def DAILY_DATA_SIMULATION_ENABLED(self) -> bool:
+        _nap_file_env()
+        return os.getenv("DAILY_DATA_SIMULATION_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on")
+
+    @property
+    def DAILY_DATA_SIMULATION_HOUR(self) -> int:
+        _nap_file_env()
+        try:
+            h = int(os.getenv("DAILY_DATA_SIMULATION_HOUR", "22").strip())
+            return max(0, min(23, h))
+        except Exception:
+            return 22
+
     # Cấu hình Google Gemini API cho Kiến trúc Kết hợp Đa Mô hình (Hybrid Multi-Model AI Agent - Tuần 7)
     @property
     def GEMINI_API_KEY(self) -> str:
@@ -82,6 +96,16 @@ class Settings:
     def GEMINI_AGENT_MODEL(self) -> str:
         _nap_file_env()
         return os.getenv("GEMINI_AGENT_MODEL", "gemini-3.8-flash").strip()
+
+    @property
+    def GEMINI_CHAT_MODEL(self) -> str:
+        _nap_file_env()
+        return os.getenv("GEMINI_CHAT_MODEL", "gemini-3.5-flash-lite").strip()
+
+    @property
+    def GEMINI_USE_VERTEXAI(self) -> bool:
+        _nap_file_env()
+        return os.getenv("GEMINI_USE_VERTEXAI", "false").strip().lower() in ("1", "true", "yes", "on")
 
     @property
     def GEMINI_REASONING_MODEL(self) -> str:

@@ -47,8 +47,8 @@ def bubble(m: rx.Var) -> rx.Component:
 def chat_panel() -> rx.Component:
     return ui.card(
         rx.hstack(
-            ui.eyebrow_pill("CHATBOX BÁN HÀNG"),
-            rx.cond(S.chat_mode_label != "", ui.pill(S.chat_mode_label, tone=rx.cond(S.chat_mode == "server", "success", "warning"), border_radius="4px", font_size="11px"), rx.fragment()),
+            ui.eyebrow_pill("CHATBOX TRỢ LÝ & BÁN HÀNG"),
+            rx.cond(S.chat_mode_label != "", ui.pill(S.chat_mode_label, tone=rx.cond((S.chat_mode == "gemini") | (S.chat_mode == "server"), "success", "warning"), border_radius="4px", font_size="11px"), rx.fragment()),
             rx.spacer(),
             ui.text_link("Cuộc trò chuyện mới", on_click=S.reset_chat, font_size="12px"),
             width="100%",
@@ -99,7 +99,7 @@ def chat_panel() -> rx.Component:
                 rx.input(
                     value=S.chat_input,
                     on_change=S.set_chat_input,
-                    placeholder="VD: ca sáng bán 30 bạc xỉu, 12 đen đá",
+                    placeholder="Hỏi bất cứ điều gì (pha chế, marketing, tồn kho, thuật ngữ...) hoặc nhập: ca sáng bán 30 bạc xỉu, 12 đen đá",
                     width="100%",
                     height="42px",
                     disabled=S.chat_sending,
@@ -116,7 +116,7 @@ def chat_panel() -> rx.Component:
             margin_top="10px",
         ),
         rx.text(
-            "Chatbox chỉ lập phiếu xem trước. Kho chỉ bị trừ khi bạn bấm Xác nhận. Món không có trong thực đơn sẽ được hỏi lại, không tự đoán.",
+            "Trợ lý AI Gemini có thể trò chuyện tự do mọi chủ đề, tra cứu dữ liệu quán theo thời gian thực và lập phiếu bán hàng xem trước (chỉ trừ kho khi bạn bấm Xác nhận).",
             font_size="11.5px",
             color=t.MUTED,
             margin_top="8px",
@@ -349,6 +349,29 @@ def preview_area() -> rx.Component:
     )
 
 
+def _week_day_tile(d: rx.Var) -> rx.Component:
+    is_sel = d["selected"] == "1"
+    has_data = d["has_data"] == "1"
+    return rx.box(
+        rx.hstack(
+            rx.text(d["thu"], font_size="12px", font_weight="700", color=rx.cond(is_sel, "#FFFFFF", t.INK)),
+            rx.spacer(),
+            rx.text(d["ngay"], font_size="11px", color=rx.cond(is_sel, "#DCE8F5", t.MUTED)),
+            width="100%",
+            align="center",
+        ),
+        rx.text(d["ly"], font_size="14px", font_weight="700", color=rx.cond(is_sel, "#FFFFFF", rx.cond(has_data, t.PRIMARY, t.SUBTLE)), margin_top="6px"),
+        rx.text(d["doanh_thu"], font_size="11px", color=rx.cond(is_sel, "#DCE8F5", t.MUTED), margin_top="2px"),
+        padding="10px 12px",
+        border_radius=t.RADIUS_SM,
+        border=rx.cond(is_sel, f"1.5px solid {t.PRIMARY}", f"1px solid {t.BORDER}"),
+        background=rx.cond(is_sel, t.PRIMARY, rx.cond(has_data, t.SURFACE, t.SURFACE_MUTED)),
+        cursor="pointer",
+        on_click=S.select_sales_week_day(d["iso"]),
+        _hover={"border_color": t.PRIMARY},
+    )
+
+
 def recent_card() -> rx.Component:
     def row(r: rx.Var) -> rx.Component:
         return ui.table_row(
@@ -362,17 +385,67 @@ def recent_card() -> rx.Component:
 
     return ui.card(
         rx.hstack(
-            rx.text("Phiếu bán hàng gần đây", font_size="16px", font_weight="600", color=t.INK),
+            rx.vstack(
+                rx.hstack(
+                    rx.text("Lịch sử bán hàng 7 ngày (từ Chủ nhật)", font_size="16px", font_weight="600", color=t.INK),
+                    rx.cond(S.sales_week_range != "", ui.pill(S.sales_week_range, tone="primary", border_radius="4px", font_size="11px"), rx.fragment()),
+                    ui.pill(S.sales_week_summary["so_ngay"], tone="neutral", border_radius="4px", font_size="11px"),
+                    align="center",
+                    gap="8px",
+                    wrap="wrap",
+                ),
+                rx.text(
+                    "Tổng 7 ngày: " + S.sales_week_summary["phieu"] + " phiếu · "
+                    + S.sales_week_summary["ly"] + " ly · Doanh thu " + S.sales_week_summary["doanh_thu"]
+                    + " (bấm vào từng ngày CN → T7 để lọc).",
+                    font_size="12.5px",
+                    color=t.MUTED,
+                ),
+                spacing="0",
+                gap="4px",
+                align_items="start",
+            ),
             rx.spacer(),
-            ui.secondary_button("Tải lại", icon="rotate-cw", on_click=S.load_sales_page, height="34px", font_size="12.5px"),
+            rx.hstack(
+                rx.cond(
+                    S.sales_week_selected_day != "",
+                    ui.text_link("Xem tất cả 7 ngày", on_click=S.select_sales_week_day(""), font_size="12px"),
+                    rx.fragment(),
+                ),
+                ui.secondary_button(
+                    rx.cond(S.sales_week_generating, "Đang sinh…", "Sinh đủ 7 ngày (CN → T7)"),
+                    icon="calendar-plus",
+                    on_click=S.generate_sales_week_from_sunday,
+                    disabled=S.sales_week_generating,
+                    height="34px",
+                    font_size="12.5px",
+                ),
+                ui.secondary_button("Tải lại", icon="rotate-cw", on_click=S.load_sales_page, height="34px", font_size="12.5px"),
+                align="center",
+                gap="8px",
+                wrap="wrap",
+            ),
             width="100%",
             align="center",
+            gap="12px",
+            wrap="wrap",
             margin_bottom="14px",
+        ),
+        rx.cond(
+            S.sales_week_day_cards.length() > 0,
+            rx.grid(
+                rx.foreach(S.sales_week_day_cards, _week_day_tile),
+                columns=rx.breakpoints(initial="2", sm="4", lg="7"),
+                gap="10px",
+                width="100%",
+                margin_bottom="16px",
+            ),
+            rx.fragment(),
         ),
         rx.cond(
             S.recent_sale_rows.length() > 0,
             rx.box(rx.box(ui.table_header(RECENT_COLS), rx.foreach(S.recent_sale_rows, row), min_width="640px"), overflow_x="auto", width="100%"),
-            ui.empty_state("Chưa có phiếu bán hàng nào.", icon="receipt"),
+            ui.empty_state("Chưa có phiếu bán hàng nào trong khoảng ngày đã chọn.", icon="receipt"),
         ),
         padding="17px 20px 12px 20px",
     )

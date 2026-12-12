@@ -25,6 +25,8 @@ MENU_STATUS_PATH = "/dinh-muc-bom/thuc-don-bom/{ma_mon}/trang-thai"  # PATCH {tr
 SIMULATE_PATH = "/dinh-muc-bom/mo-phong-bom"
 POS_PATH = "/dinh-muc-bom/hoa-don-pos"
 POS_HISTORY_PATH = "/dinh-muc-bom/lich-su-pos"
+POS_WEEK_HISTORY_PATH = "/dinh-muc-bom/lich-su-7-ngay-tu-chu-nhat"
+SIM_WEEK_PATH = "/system/sinh-du-lieu-7-ngay-tu-chu-nhat"
 CHAT_PATH = "/ban-hang/chat"
 STORE_PATH = "/cua-hang"
 SETUP_STATUS_PATH = "/cua-hang/trang-thai-thiet-lap"
@@ -345,8 +347,10 @@ class MenuState(State):
 # =====================================================================
 
 GREETING = (
-    "Chào bạn! Gõ số ly đã bán theo ca, ví dụ: **“ca sáng bán 30 bạc xỉu, 12 đen đá”**. "
-    "Mình sẽ lập phiếu xem trước, bạn kiểm tra rồi bấm **Xác nhận** thì kho mới bị trừ."
+    "Chào bạn! Mình là **Trợ lý AI Gemini** — bạn có thể hỏi mình **bất cứ điều gì** như một AI thực thụ:\n"
+    "• **Trò chuyện & hỏi đáp tự do**: công thức pha chế mới, viết caption bán hàng, mẹo quản lý quán, kiến thức chung…\n"
+    "• **Tra cứu số liệu thật của quán**: thực đơn/giá vốn, tồn kho/lô sắp hết hạn, dự báo 7 ngày, nhà cung cấp, thuật ngữ.\n"
+    "• **Lập phiếu bán hàng**: *“ca sáng bán 30 bạc xỉu, 12 đen đá”* (chỉ xem trước, bấm **Xác nhận** mới trừ kho)."
 )
 
 
@@ -355,6 +359,11 @@ class SalesState(State):
     sales_menu: list[Row] = []
     sales_menu_status: str = "idle"
     sales_recent: list[Row] = []
+    sales_week_days: list[Row] = []
+    sales_week_range: str = ""
+    sales_week_summary: dict[str, str] = {"phieu": "0", "ly": "0", "doanh_thu": "0 ₫", "so_ngay": "0/7 ngày"}
+    sales_week_selected_day: str = ""  # "" = tất cả 7 ngày; hoặc "YYYY-MM-DD"
+    sales_week_generating: bool = False
 
     chat_messages: list[dict[str, str]] = [{"role": "assistant", "text": GREETING}]
     chat_input: str = ""
@@ -392,8 +401,7 @@ class SalesState(State):
                     self.sales_menu_status = "ok"
                 else:
                     self.sales_menu_status = "error"
-                recent = await self._get(client, POS_HISTORY_PATH, {"gioi_han": 10})
-                self.sales_recent = recent or []
+                await self._load_sales_week(client)
             self._mark_updated()
         except Exception as e:
             self._offline(e)
@@ -433,7 +441,13 @@ class SalesState(State):
             first = f"ca sáng bán 30 {names[0].lower()}, 12 {names[1].lower()}"
         else:
             first = "ca sáng bán 30 bạc xỉu, 12 đen đá"
-        return [first, "chiều bán 8 trà đào, tối 15 cà phê sữa", "20 sinh tố bơ"]
+        return [
+            first,
+            "chiều bán 8 trà đào, tối 15 cà phê sữa",
+            "nguyên liệu nào sắp hết hàng?",
+            "ROP là gì?",
+            "20 sinh tố bơ",
+        ]
 
     @rx.var
     def sales_menu_options(self) -> list[dict[str, str]]:
@@ -444,7 +458,12 @@ class SalesState(State):
 
     @rx.var
     def chat_mode_label(self) -> str:
-        return {"server": "Trợ lý AI (Gemini)", "fallback": "Bộ tách câu dự phòng"}.get(self.chat_mode, "")
+        return {
+            "gemini": "Trợ lý AI (Gemini)",
+            "local": "Trợ lý cục bộ (Dự phòng)",
+            "server": "Trợ lý AI (Gemini)",
+            "fallback": "Bộ tách câu dự phòng",
+        }.get(self.chat_mode, "")
 
     # ---------- chat ----------
 
@@ -462,8 +481,10 @@ class SalesState(State):
                 try:
                     res = await client.post(CHAT_PATH, json={"tin_nhan": text, "interaction_id": self.chat_interaction_id or None}, timeout=60.0)
                     if res.status_code == 200:
-                        await self._handle_server_reply(client, res.json() or {})
-                        self.chat_mode = "server"
+                        payload = res.json() or {}
+                        await self._handle_server_reply(client, payload)
+                        mode_code = str(payload.get("che_do_xu_ly") or "").upper()
+                        self.chat_mode = "gemini" if mode_code == "GEMINI_CLOUD" else "local"
                         handled = True
                     elif res.status_code in (401, 403):
                         self._say("Tài khoản của bạn chưa được dùng chatbox bán hàng. Hãy nhờ Quản lý cấp quyền.")
@@ -647,7 +668,7 @@ class SalesState(State):
                         break
                 self.preview_sent = sent
                 if not failed:
-                    self.sales_recent = await self._get(client, POS_HISTORY_PATH, {"gioi_han": 10}) or self.sales_recent
+                    await self._load_sales_week(client)
         except Exception as e:
             failed = str(e)
         finally:
@@ -742,8 +763,82 @@ class SalesState(State):
         except Exception as e:
             yield rx.toast.error(f"Lỗi kết nối: {e}")
 
+    async def _load_sales_week(self, client):
+        wk = await self._get(client, POS_WEEK_HISTORY_PATH, {"gioi_han_chi_tiet": 200})
+        if isinstance(wk, dict) and "theo_ngay" in wk:
+            tu = str(wk.get("tu_ngay") or "")
+            den = str(wk.get("den_ngay") or "")
+            try:
+                tu_fmt = datetime.fromisoformat(tu).strftime("%d/%m")
+                den_fmt = datetime.fromisoformat(den).strftime("%d/%m/%Y")
+                self.sales_week_range = f"CN {tu_fmt} → T7 {den_fmt}"
+            except Exception:
+                self.sales_week_range = f"{tu} → {den}"
+            self.sales_week_days = wk.get("theo_ngay") or []
+            self.sales_recent = wk.get("chi_tiet_phieu") or []
+            self.sales_week_summary = {
+                "phieu": str(int(_f(wk.get("tong_so_phieu")))),
+                "ly": fmt_num(wk.get("tong_so_ly"), 0),
+                "doanh_thu": fmt_money(wk.get("tong_doanh_thu")),
+                "so_ngay": f"{int(_f(wk.get('so_ngay_co_du_lieu')))}/7 ngày",
+            }
+        else:
+            recent = await self._get(client, POS_HISTORY_PATH, {"gioi_han": 30})
+            self.sales_recent = recent or []
+
+    def select_sales_week_day(self, iso_day: str):
+        self.sales_week_selected_day = "" if self.sales_week_selected_day == iso_day else iso_day
+
+    async def generate_sales_week_from_sunday(self):
+        if self.sales_week_generating:
+            return
+        self.sales_week_generating = True
+        yield
+        try:
+            async with self._client() as client:
+                res = await client.post(SIM_WEEK_PATH, json={"bo_qua_neu_da_co": True, "lam_moi_du_bao": True}, timeout=60.0)
+                if res.status_code == 200:
+                    data = res.json() or {}
+                    await self._load_sales_week(client)
+                    msg = str(data.get("thong_bao") or "Đã sinh đủ 7 ngày dữ liệu từ Chủ nhật.")
+                    yield rx.toast.success(msg) if data.get("so_ngay_sinh_moi") else rx.toast.info(msg)
+                elif res.status_code == 403:
+                    yield rx.toast.error("Chỉ Quản lý hoặc Quản trị được sinh dữ liệu bán hàng.")
+                else:
+                    yield rx.toast.error(f"Không sinh được dữ liệu 7 ngày: {_detail(res)}")
+        except Exception as e:
+            yield rx.toast.error(f"Lỗi kết nối: {e}")
+        finally:
+            self.sales_week_generating = False
+
+    @rx.var
+    def sales_week_day_cards(self) -> list[dict[str, str]]:
+        out = []
+        for d in self.sales_week_days:
+            iso = str(d.get("ngay") or "")
+            try:
+                short_d = datetime.fromisoformat(iso).strftime("%d/%m")
+            except Exception:
+                short_d = iso
+            out.append({
+                "iso": iso,
+                "thu": str(d.get("nhan_thu") or ""),
+                "ngay": short_d,
+                "ly": fmt_num(d.get("tong_so_ly"), 0) + " ly",
+                "doanh_thu": fmt_money(d.get("tong_doanh_thu")),
+                "phieu": str(int(_f(d.get("so_phieu")))) + " phiếu",
+                "has_data": "1" if d.get("co_du_lieu") else "",
+                "selected": "1" if self.sales_week_selected_day == iso else "",
+            })
+        return out
+
     @rx.var
     def recent_sale_rows(self) -> list[dict[str, str]]:
+        selected = self.sales_week_selected_day
+        filtered = [
+            r for r in self.sales_recent
+            if (not selected) or str(r.get("ngay_ban", ""))[:10] == selected
+        ]
         return [
             {
                 "code": str(r.get("ma_hoa_don_pos", "")),
@@ -753,7 +848,7 @@ class SalesState(State):
                 "ly": fmt_num(r.get("so_luong_ly")),
                 "tien": fmt_money(r.get("thanh_tien")),
             }
-            for r in self.sales_recent[:10]
+            for r in filtered[:40]
         ]
 
 
@@ -781,11 +876,22 @@ class SettingsState(State):
     est_saving: bool = False
     est_source: str = ""  # api | local
 
+    # Sinh dữ liệu bán hàng mô phỏng hằng ngày (lịch nền + nút chạy tay demo)
+    sim_date: str = ""
+    sim_running: bool = False
+    sim_auto_enabled: bool = False
+    sim_auto_hour: int = 22
+    sim_latest_date: str = ""
+    sim_data_progress: str = ""
+    sim_last_message: str = ""
+
     # ---------- thông tin quán ----------
 
     async def load_settings(self):
         if not self._allowed("/settings"):
             return
+        if not self.sim_date:
+            self.sim_date = date.today().isoformat()
         self.store_form = {"ten_cua_hang": self.store_name, "chi_nhanh": self.store_branch, "dia_chi": self.store_address}
         self.staff_status = "loading"
         yield
@@ -793,6 +899,7 @@ class SettingsState(State):
             async with self._client() as client:
                 await self._fetch_store(client)
                 self.store_form = {"ten_cua_hang": self.store_name, "chi_nhanh": self.store_branch, "dia_chi": self.store_address}
+                await self._fetch_sim_status(client)
                 res = await client.get(USERS_PATH)
                 if res.status_code == 200:
                     self.staff = res.json() or []
@@ -812,6 +919,76 @@ class SettingsState(State):
 
     def set_store_field(self, field: str, val: str):
         self.store_form = {**self.store_form, field: val}
+
+    def set_sim_date(self, val: str):
+        self.sim_date = val
+
+    async def _fetch_sim_status(self, client):
+        try:
+            res = await client.get("/system/trang-thai-sinh-du-lieu")
+            if res.status_code == 200:
+                d = res.json() or {}
+                self.sim_auto_enabled = bool(d.get("tu_dong_bat") and d.get("scheduler_bat"))
+                self.sim_auto_hour = int(d.get("gio_chay_hang_ngay") or 22)
+                self.sim_latest_date = str(d.get("ngay_ban_gan_nhat") or "Chưa có")
+                self.sim_data_progress = f"{int(d.get('so_ngay_du_lieu') or 0)}/{int(d.get('so_ngay_can') or 42)} ngày ({d.get('che_do_du_bao') or 'UOC_LUONG'})"
+        except Exception:
+            pass
+
+    async def trigger_daily_sim(self):
+        if self.sim_running:
+            return
+        self.sim_running = True
+        yield
+        try:
+            payload: Row = {"bo_qua_neu_da_co": True, "lam_moi_du_bao": True}
+            if self.sim_date:
+                payload["ngay"] = self.sim_date
+            async with self._client() as client:
+                res = await client.post("/system/sinh-du-lieu-ngay", json=payload, timeout=60.0)
+                if res.status_code == 200:
+                    data = res.json() or {}
+                    msg = str(data.get("thong_bao") or "Đã xử lý sinh dữ liệu ngày.")
+                    self.sim_last_message = msg
+                    await self._fetch_sim_status(client)
+                    if data.get("da_sinh_moi"):
+                        yield rx.toast.success(msg)
+                    else:
+                        yield rx.toast.info(msg)
+                elif res.status_code == 403:
+                    yield rx.toast.error("Chỉ Quản lý hoặc Quản trị được sinh dữ liệu bán hàng.")
+                else:
+                    yield rx.toast.error(f"Không sinh được dữ liệu: {_detail(res)}")
+        except Exception as e:
+            yield rx.toast.error(f"Lỗi kết nối: {e}")
+        finally:
+            self.sim_running = False
+
+    async def trigger_weekly_sim(self):
+        if self.sim_running:
+            return
+        self.sim_running = True
+        yield
+        try:
+            payload: Row = {"bo_qua_neu_da_co": True, "lam_moi_du_bao": True}
+            if self.sim_date:
+                payload["ngay"] = self.sim_date
+            async with self._client() as client:
+                res = await client.post(SIM_WEEK_PATH, json=payload, timeout=60.0)
+                if res.status_code == 200:
+                    data = res.json() or {}
+                    msg = str(data.get("thong_bao") or "Đã sinh dữ liệu 7 ngày tính từ Chủ nhật.")
+                    self.sim_last_message = msg
+                    await self._fetch_sim_status(client)
+                    yield rx.toast.success(msg) if data.get("so_ngay_sinh_moi") else rx.toast.info(msg)
+                elif res.status_code == 403:
+                    yield rx.toast.error("Chỉ Quản lý hoặc Quản trị được sinh dữ liệu bán hàng.")
+                else:
+                    yield rx.toast.error(f"Không sinh được dữ liệu 7 ngày: {_detail(res)}")
+        except Exception as e:
+            yield rx.toast.error(f"Lỗi kết nối: {e}")
+        finally:
+            self.sim_running = False
 
     async def save_store(self):
         f = self.store_form

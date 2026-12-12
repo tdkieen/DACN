@@ -60,7 +60,7 @@ def supplier_card(c: rx.Var) -> rx.Component:
         rx.text(c["price"], font_size="32px", font_weight="600", color=t.INK, line_height="44px", margin_top="15px"),
         ui.divider(margin="9px 0 18px 0"),
         rx.vstack(
-            ui.info_row("Thời gian giao hàng", c["lead"]),
+            ui.info_row(ui.term("lead_time", font_size="14px", font_weight="400", color=t.TEXT), c["lead"]),
             ui.info_row(ui.term("moq", font_size="14px", font_weight="400", color=t.TEXT), c["moq"]),
             ui.info_row("Điểm uy tín", c["rating"]),
             ui.info_row(ui.term("mcdm", font_size="14px", font_weight="400", color=t.TEXT), c["score"].to(str) + " / 100"),

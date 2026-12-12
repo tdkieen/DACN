@@ -111,12 +111,87 @@ def staff_card() -> rx.Component:
     )
 
 
+def daily_sim_card() -> rx.Component:
+    return ui.card(
+        rx.hstack(
+            rx.text("Sinh dữ liệu bán hàng hằng ngày", font_size="16px", font_weight="600", color=t.INK),
+            rx.spacer(),
+            rx.cond(
+                S.sim_auto_enabled,
+                ui.pill("Tự động bật (" + S.sim_auto_hour.to_string() + ":00)", tone="success", border_radius="4px", font_size="11px"),
+                ui.pill("Chạy tay (Demo)", tone="neutral", border_radius="4px", font_size="11px"),
+            ),
+            width="100%",
+            align="center",
+        ),
+        rx.text(
+            "Giả lập máy bán hàng đổ đơn 3 ca (sáng/chiều/tối), tự trừ kho theo hạn sử dụng gần nhất và cập nhật dự báo. Chống ghi trùng theo từng ngày.",
+            font_size="12px",
+            color=t.MUTED,
+            margin_top="4px",
+        ),
+        rx.vstack(
+            rx.cond(
+                S.sim_latest_date != "",
+                rx.text(
+                    "Ngày bán gần nhất: " + S.sim_latest_date + "  ·  Dữ liệu: " + S.sim_data_progress,
+                    font_size="12px",
+                    color=t.TEXT,
+                    white_space="pre-wrap",
+                ),
+                rx.fragment(),
+            ),
+            rx.hstack(
+                rx.input(
+                    type="date",
+                    value=S.sim_date,
+                    on_change=S.set_sim_date,
+                    width="170px",
+                    aria_label="Ngày cần sinh dữ liệu",
+                ),
+                ui.primary_button(
+                    rx.cond(S.sim_running, "Đang sinh…", "Sinh dữ liệu ngày này"),
+                    icon="sparkles",
+                    on_click=S.trigger_daily_sim,
+                    disabled=S.sim_running,
+                ),
+                ui.secondary_button(
+                    "Sinh đủ 7 ngày (từ Chủ nhật)",
+                    icon="calendar-plus",
+                    on_click=S.trigger_weekly_sim,
+                    disabled=S.sim_running,
+                ),
+                align="center",
+                gap="10px",
+                spacing="0",
+                wrap="wrap",
+                width="100%",
+            ),
+            rx.cond(
+                S.sim_last_message != "",
+                rx.text(S.sim_last_message, font_size="12px", color=t.PRIMARY),
+                rx.fragment(),
+            ),
+            rx.text(
+                "Muốn tự chạy mỗi ngày: đặt SCHEDULER_ENABLED=true và DAILY_DATA_SIMULATION_ENABLED=true trong backend/.env.",
+                font_size="11.5px",
+                color=t.MUTED,
+            ),
+            spacing="2",
+            align_items="start",
+            width="100%",
+            margin_top="14px",
+        ),
+        padding="18px 20px",
+    )
+
+
 def settings_page() -> rx.Component:
     return layout(
         rx.vstack(
             ui.page_title("Cài đặt", "Thông tin quán, tài khoản nhân viên và trình hướng dẫn thiết lập."),
             rx.grid(
-                rx.vstack(store_card(), setup_progress_card(compact=False), spacing="0", gap="20px", width="100%"),
+                rx.vstack(store_card(), daily_sim_card(), setup_progress_card(compact=False), spacing="0", gap="20px", width="100%"),
                 staff_card(),
                 grid_template_columns=rx.breakpoints(initial="1fr", lg="440fr 690fr"),
                 gap="20px",

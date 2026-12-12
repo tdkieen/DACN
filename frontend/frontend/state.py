@@ -114,7 +114,7 @@ ACTION_LABELS = {
 
 TRANSACTION_TYPES = {
     "NHAP": ("Nhập kho", "+"),
-    "XUAT_BAN": ("Xuất bán (BOM)", "−"),
+    "XUAT_BAN": ("Xuất bán", "−"),
     "HAO_HUT": ("Hao hụt", "−"),
     "KIEM_KE": ("Kiểm kê", "±"),
 }
@@ -287,6 +287,9 @@ class State(rx.State):
     ing_restock_id: int = 0
     ing_preset_selected: str = ""
     ing_form: dict[str, str] = {}
+    ing_suggest_usage: str = ""
+    ing_suggest_lead: str = "2"
+    ing_suggest_note: str = ""
     ing_delete_id: int = 0
     ing_delete_name: str = ""
 
@@ -1181,6 +1184,9 @@ class State(rx.State):
         self.ing_edit_id = 0
         self.ing_restock_id = 0
         self.ing_preset_selected = ""
+        self.ing_suggest_usage = ""
+        self.ing_suggest_lead = "2"
+        self.ing_suggest_note = ""
         self.ing_form = {"ten_nguyen_lieu": "", "danh_muc": "", "don_vi_tinh": "kg", "muc_ton_an_toan": "10", "muc_ton_toi_da": "100", "ton_kho_hien_tai": "0"}
         self.ing_dialog_open = True
 
@@ -1191,6 +1197,9 @@ class State(rx.State):
         self.ing_edit_id = int(ingredient_id)
         self.ing_restock_id = 0
         self.ing_preset_selected = ""
+        self.ing_suggest_usage = ""
+        self.ing_suggest_lead = "2"
+        self.ing_suggest_note = ""
         self.ing_form = {
             "ten_nguyen_lieu": str(i.get("ten_nguyen_lieu", "")),
             "danh_muc": str(i.get("danh_muc") or ""),
@@ -1247,6 +1256,80 @@ class State(rx.State):
 
     def set_ing_field(self, field: str, val: str):
         self.ing_form = {**self.ing_form, field: val}
+
+    def set_ing_suggest_usage(self, val: str):
+        self.ing_suggest_usage = val
+
+    def set_ing_suggest_lead(self, val: str):
+        self.ing_suggest_lead = val
+
+    async def apply_stock_threshold_suggestion(self):
+        """Gọi API gợi ý Lượng dự phòng & Tồn tối đa (có dự phòng cục bộ cùng công thức nếu offline)."""
+        unit = str(self.ing_form.get("don_vi_tinh") or "kg").strip() or "kg"
+        cat = str(self.ing_form.get("danh_muc") or "").strip()
+        params: dict[str, typing.Any] = {"don_vi_tinh": unit}
+        if cat:
+            params["danh_muc"] = cat
+        if self.ing_edit_id > 0:
+            params["ma_nguyen_lieu"] = self.ing_edit_id
+
+        usage_val: float | None = None
+        if self.ing_suggest_usage.strip():
+            try:
+                usage_val = float(self.ing_suggest_usage.strip().replace(",", "."))
+                if usage_val <= 0:
+                    yield rx.toast.error("Mức dùng mỗi ngày phải lớn hơn 0.")
+                    return
+                params["tieu_thu_ngay"] = usage_val
+            except ValueError:
+                yield rx.toast.error("Mức dùng mỗi ngày phải là số (VD: 2 hoặc 1,5).")
+                return
+
+        lead_val = 2
+        if self.ing_suggest_lead.strip():
+            try:
+                lead_val = max(1, int(float(self.ing_suggest_lead.strip().replace(",", "."))))
+            except ValueError:
+                yield rx.toast.error("Thời gian giao phải là số ngày nguyên dương (VD: 2).")
+                return
+        params["thoi_gian_giao"] = lead_val
+
+        data = None
+        try:
+            async with self._client() as client:
+                res = await client.get("/ingredients/goi-y-ton-kho", params=params)
+                if res.status_code == 200:
+                    data = res.json()
+        except Exception:
+            data = None
+
+        if isinstance(data, dict) and "muc_ton_an_toan" in data:
+            safety = _f(data.get("muc_ton_an_toan"))
+            max_st = _f(data.get("muc_ton_toi_da"))
+            self.ing_suggest_note = str(data.get("giai_thich") or "")
+        else:
+            d = usage_val or (120.0 if unit.lower() in ("cái", "chiếc", "ly") else 2.0)
+            shelf = gl.shelf_life_days(cat)
+            raw_ss = max(d * 1.0, 0.5 * d * lead_val)
+            cover = min(max(7, 2 * lead_val), max(3, int(shelf * 0.6)))
+            raw_max = max(raw_ss * 2.0, raw_ss + d * cover)
+            if _is_discrete_unit(unit):
+                safety = float(math.ceil(raw_ss))
+                max_st = float(max(math.ceil(raw_max), int(safety) + 1))
+            else:
+                safety = round(raw_ss, 2)
+                max_st = round(max(raw_max, safety * 2.0), 2)
+            self.ing_suggest_note = (
+                f"Gợi ý theo mức dùng {fmt_num(d)} {unit}/ngày, giao {lead_val} ngày: "
+                f"dự phòng {fmt_num(safety)} {unit}, tối đa {fmt_num(max_st)} {unit}."
+            )
+
+        self.ing_form = {
+            **self.ing_form,
+            "muc_ton_an_toan": _fmt_input_num(safety),
+            "muc_ton_toi_da": _fmt_input_num(max_st),
+        }
+        yield rx.toast.success("Đã điền gợi ý Lượng dự phòng và Tồn tối đa.")
 
     async def save_ingredient(self):
         f = self.ing_form

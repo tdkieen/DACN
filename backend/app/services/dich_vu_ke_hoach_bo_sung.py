@@ -1098,23 +1098,23 @@ def _goi_gemini_cloud_function_calling(
     buoc_counter = 0
     has_genai_sdk = False
 
-    # Ưu tiên 1: Sử dụng SDK chính thức `google-genai` (>= 2.30.1) với timeout nhanh (6s, không treo retry)
+    # Ưu tiên 1: Sử dụng SDK chính thức `google-genai` (>= 2.30.1)
     try:
         from google import genai  # type: ignore
 
         has_genai_sdk = True
-        is_vertex_key = api_key.startswith("AQ.")
+        use_vertex = settings.GEMINI_USE_VERTEXAI
         client = genai.Client(
             api_key=api_key,
-            vertexai=True if is_vertex_key else None,
-            http_options={"timeout": 6000, "retry_options": {"attempts": 1}},
+            vertexai=True if use_vertex else None,
+            http_options={"timeout": 20000, "retry_options": {"attempts": 1}},
         )
         interaction = client.interactions.create(
             model=mo_hinh_llm,
             system_instruction=SYSTEM_INSTRUCTION_AGENT,
             input=yeu_cau_text,
             tools=TOOL_DECLARATIONS,
-            timeout=6.0,
+            timeout=20.0,
         )
 
         for _ in range(6):
@@ -1168,7 +1168,7 @@ def _goi_gemini_cloud_function_calling(
                 input=function_results_input,
                 tools=TOOL_DECLARATIONS,
                 previous_interaction_id=interaction.id,
-                timeout=6.0,
+                timeout=20.0,
             )
 
         final_text = getattr(interaction, "output_text", None) or ""
