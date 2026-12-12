@@ -7,17 +7,32 @@ from app.models.ingredient import Ingredient
 from app.models.inventory import Batch, InventoryTransaction
 from app.models.proposal import PurchaseOrder, PurchaseProposal
 from app.models.forecast import DemandForecast
-from app.models.supplier import SupplierQuotation
-from app.models.recipe import DailyIngredientConsumption
+from app.models.supplier import Supplier, SupplierQuotation
+from app.models.recipe import DailyIngredientConsumption, LichSuBanHang
 from app.schemas.dashboard import (
     DashboardStatsOut, AlertItemOut, MonthlyTrendPoint, DashboardOverviewOut
 )
 from app.schemas.forecast import ForecastSummaryItem, ForecastChartPoint
-from app.services.inventory_service import compute_ingredient_metrics
+from app.services.inventory_service import compute_ingredient_metrics, get_incoming_stock_map
 
 
 def get_dashboard_stats(db: Session) -> DashboardStatsOut:
     ingredients = db.query(Ingredient).filter(Ingredient.trang_thai == True).all()
+    incoming_map = get_incoming_stock_map(db)
+
+    # Bảng giá chuẩn từ báo giá NCC đang hoạt động (dự phòng từ lô nhập gần nhất)
+    price_map: Dict[int, float] = {}
+    for q in (
+        db.query(SupplierQuotation)
+        .join(Supplier, Supplier.ma_nha_cung_cap == SupplierQuotation.ma_nha_cung_cap)
+        .filter(Supplier.trang_thai == True, SupplierQuotation.don_gia > 0)
+        .all()
+    ):
+        if q.ma_nguyen_lieu not in price_map or q.don_gia < price_map[q.ma_nguyen_lieu]:
+            price_map[q.ma_nguyen_lieu] = float(q.don_gia)
+    for b in db.query(Batch).filter(Batch.don_gia_nhap > 0).order_by(Batch.ngay_nhap_kho.desc()).all():
+        if b.ma_nguyen_lieu not in price_map:
+            price_map[b.ma_nguyen_lieu] = float(b.don_gia_nhap)
 
     total_count = len(ingredients)
     low_stock_count = 0
@@ -26,7 +41,8 @@ def get_dashboard_stats(db: Session) -> DashboardStatsOut:
     total_valuation = 0.0
 
     for ing in ingredients:
-        status, demand_7d, rop, replenish, alert = compute_ingredient_metrics(db, ing)
+        inc = incoming_map.get(ing.ma_nguyen_lieu, 0.0)
+        status, demand_7d, rop, replenish, alert = compute_ingredient_metrics(db, ing, incoming_qty=inc)
         if status == "NGUY_CO_THIEU":
             low_stock_count += 1
         elif status == "TON_DU":
@@ -34,12 +50,8 @@ def get_dashboard_stats(db: Session) -> DashboardStatsOut:
         else:
             safe_count += 1
 
-        # Tính giá trị tồn kho tạm tính qua báo giá trung bình hoặc 50,000đ mặc định
-        quotation = db.query(SupplierQuotation).filter(
-            SupplierQuotation.ma_nguyen_lieu == ing.ma_nguyen_lieu
-        ).first()
-        price = quotation.don_gia if quotation else 50000.0
-        total_valuation += ing.ton_kho_hien_tai * price
+        price = price_map.get(ing.ma_nguyen_lieu, 0.0)
+        total_valuation += float(ing.ton_kho_hien_tai or 0.0) * price
 
     pending_proposals = db.query(PurchaseProposal).filter(
         PurchaseProposal.trang_thai.in_(["CHO_DUYET", "DA_SUA"])
@@ -60,6 +72,27 @@ def get_dashboard_stats(db: Session) -> DashboardStatsOut:
             else:
                 don_cho_giao += 1
 
+    # Doanh thu & số ly hôm nay + số lô sắp/đã hết hạn (<= 7 ngày)
+    today_sales = db.query(
+        func.coalesce(func.sum(LichSuBanHang.thanh_tien), 0.0),
+        func.coalesce(func.sum(LichSuBanHang.so_luong_ly), 0.0),
+    ).filter(LichSuBanHang.ngay_ban == today).first()
+    doanh_thu_hom_nay = round(float(today_sales[0] or 0.0), 0) if today_sales else 0.0
+    so_ly_hom_nay = round(float(today_sales[1] or 0.0), 1) if today_sales else 0.0
+
+    expiry_cutoff = today + timedelta(days=7)
+    lo_sap_het_han = (
+        db.query(Batch)
+        .join(Ingredient, Ingredient.ma_nguyen_lieu == Batch.ma_nguyen_lieu)
+        .filter(
+            Ingredient.trang_thai == True,
+            Batch.so_luong_con_lai > 0,
+            Batch.han_su_dung != None,
+            Batch.han_su_dung <= expiry_cutoff,
+        )
+        .count()
+    )
+
     safe_rate = round((safe_count / total_count * 100) if total_count > 0 else 100.0, 1)
 
     return DashboardStatsOut(
@@ -72,17 +105,22 @@ def get_dashboard_stats(db: Session) -> DashboardStatsOut:
         don_cho_giao=don_cho_giao,
         don_qua_han=don_qua_han,
         don_hoan_thanh=don_hoan_thanh,
+        doanh_thu_hom_nay=doanh_thu_hom_nay,
+        so_ly_hom_nay=so_ly_hom_nay,
+        lo_sap_het_han=lo_sap_het_han,
     )
 
 
 def get_active_alerts(db: Session) -> List[AlertItemOut]:
     alerts: List[AlertItemOut] = []
     today = date.today()
+    incoming_map = get_incoming_stock_map(db)
 
     # 1. Cảnh báo thiếu hàng & tồn dư
     ingredients = db.query(Ingredient).filter(Ingredient.trang_thai == True).all()
     for ing in ingredients:
-        status, demand_7d, rop, replenish, msg = compute_ingredient_metrics(db, ing)
+        inc = incoming_map.get(ing.ma_nguyen_lieu, 0.0)
+        status, demand_7d, rop, replenish, msg = compute_ingredient_metrics(db, ing, incoming_qty=inc)
         if status == "NGUY_CO_THIEU":
             alerts.append(AlertItemOut(
                 ma_nguyen_lieu=ing.ma_nguyen_lieu,
@@ -108,8 +146,9 @@ def get_active_alerts(db: Session) -> List[AlertItemOut]:
                 so_luong_can_bo_sung=0.0
             ))
 
-    # 2. Cảnh báo hạn sử dụng lô hàng (<= 7 ngày hoặc đã hết hạn)
+    # 2. Cảnh báo hạn sử dụng lô hàng (<= 7 ngày hoặc đã hết hạn) — chỉ xét nguyên liệu đang dùng
     expiring_batches = db.query(Batch).join(Ingredient).filter(
+        Ingredient.trang_thai == True,
         Batch.so_luong_con_lai > 0,
         Batch.han_su_dung != None,
         Batch.han_su_dung <= today + timedelta(days=7)
@@ -282,9 +321,9 @@ def get_forecast_summary_7_days(db: Session) -> List[ForecastSummaryItem]:
                 conf = 0.75
                 che_do = "UOC_LUONG"
             else:
-                base_daily = max(ing.muc_ton_an_toan * 0.45, 3.0)
-                method = "Ước tính tạm"
-                conf = 0.70
+                base_daily = 0.0
+                method = "Chưa có dữ liệu"
+                conf = 0.0
                 che_do = "UOC_LUONG"
 
             is_estimate = True
@@ -292,7 +331,7 @@ def get_forecast_summary_7_days(db: Session) -> List[ForecastSummaryItem]:
                 day_target = today + timedelta(days=d)
                 season_ratio = (
                     HE_SO_THU_TRONG_TUAN.get(day_target.weekday(), 1.0) / avg_dow_factor
-                    if method != "Ước tính tạm"
+                    if base_daily > 0
                     else 1.0
                 )
                 simulated_qty = round(max(base_daily * season_ratio, 0.0), 2)

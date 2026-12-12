@@ -182,6 +182,18 @@ def create_or_update_quotation(db: Session, data: SupplierQuotationCreate) -> Su
     db.refresh(quotation)
     return quotation
 
+
+def delete_quotation(db: Session, supplier_id: int, ingredient_id: int) -> bool:
+    quotation = db.query(SupplierQuotation).filter(
+        SupplierQuotation.ma_nha_cung_cap == supplier_id,
+        SupplierQuotation.ma_nguyen_lieu == ingredient_id,
+    ).first()
+    if not quotation:
+        return False
+    db.delete(quotation)
+    db.commit()
+    return True
+
 def evaluate_suppliers_mcdm(
     db: Session,
     ingredient_id: int,

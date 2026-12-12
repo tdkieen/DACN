@@ -61,6 +61,8 @@ def trigger_ai_proposal(
 ):
     try:
         return generate_ai_proposal(db)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Lỗi khi AI lập đề xuất: {str(e)}")
 

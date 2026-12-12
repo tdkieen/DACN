@@ -19,9 +19,15 @@ router = APIRouter()
 def read_batches(
     ingredient_id: Optional[int] = Query(None, description="Lọc theo mã nguyên liệu"),
     canh_bao_het_han: bool = Query(False, description="Chỉ lấy các lô hàng sắp hoặc đã hết hạn (<= 7 ngày)"),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    chi_con_ton: bool = Query(False, description="Chỉ lấy các lô hàng còn tồn kho (> 0)"),
 ):
-    return get_batches(db, ingredient_id=ingredient_id, canh_bao_het_han_chi_dinh=canh_bao_het_han)
+    return get_batches(
+        db,
+        ingredient_id=ingredient_id,
+        canh_bao_het_han_chi_dinh=canh_bao_het_han if isinstance(canh_bao_het_han, bool) else False,
+        chi_con_ton=chi_con_ton if isinstance(chi_con_ton, bool) else False,
+    )
 
 
 @router.post("/batches", response_model=BatchOut, status_code=201, summary="Nhập lô hàng nguyên liệu mới vào kho")

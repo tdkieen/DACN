@@ -12,7 +12,12 @@ class IngredientBase(BaseModel):
     trang_thai: bool = True
 
 class IngredientCreate(IngredientBase):
-    pass
+    han_su_dung_ban_dau: Optional[date] = None
+    don_gia_nhap_ban_dau: float = 0.0
+
+
+class IngredientStatusToggle(BaseModel):
+    trang_thai: bool
 
 class IngredientUpdate(BaseModel):
     ten_nguyen_lieu: Optional[str] = None
@@ -35,6 +40,7 @@ class IngredientStatusOut(IngredientOut):
     nhu_cau_du_bao_7ngay: float = 0.0
     diem_dat_hang_lai_rop: float = 0.0
     so_luong_can_bo_sung: float = 0.0
+    hang_dang_ve: float = 0.0
     thong_bao_canh_bao: Optional[str] = None
 
 class BatchSimpleOut(BaseModel):

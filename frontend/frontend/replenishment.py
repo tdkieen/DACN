@@ -294,15 +294,20 @@ def display_row(p: Row) -> Row:
     """Thêm các trường đã định dạng sẵn kiểu Việt Nam để bảng hiển thị."""
     unit = str(p.get("don_vi_tinh", ""))
     ton, rop = _f(p.get("ton_kho_hien_tai")), _f(p.get("diem_dat_hang_lai_rop"))
+    incoming = _f(p.get("hang_dang_ve"))
+    eff_ton = ton + incoming
     need = _f(p.get("so_luong_can_dat"))
-    can_dat = bool(p.get("can_dat_hang")) or (rop > 0 and ton <= rop)
+    can_dat = bool(p.get("can_dat_hang")) if "can_dat_hang" in p else (rop > 0 and eff_ton <= rop)
     if can_dat:
         status, tone = "Cần đặt ngay", "danger"
-    elif rop > 0 and ton <= rop * 1.25:
+    elif incoming > 0 and rop > 0 and ton <= rop:
+        status, tone = "Đang có hàng về", "info"
+    elif rop > 0 and eff_ton <= rop * 1.25:
         status, tone = "Sắp tới mức cần đặt", "warning"
     else:
         status, tone = "Đủ hàng", "primary"
     ncc = p.get("nha_cung_cap_chon") or {}
+    inc_note = f" · Đang về {_vn(incoming)} {unit}" if incoming > 0 else ""
     return {
         "id": int(_f(p.get("ma_nguyen_lieu"))),
         "ten": str(p.get("ten_nguyen_lieu", "")),
@@ -313,10 +318,10 @@ def display_row(p: Row) -> Row:
         "rop": _vn(rop),
         "need": _vn(need) + " " + unit if need > 0 else "—",
         "need_raw": need,
-        "meta": f"TB {_vn(p.get('nhu_cau_tb_ngay'))} {unit}/ngày · Giao sau {int(_f(p.get('thoi_gian_giao_hang')))} ngày",
+        "meta": f"TB {_vn(p.get('nhu_cau_tb_ngay'))} {unit}/ngày · Giao sau {int(_f(p.get('thoi_gian_giao_hang')))} ngày{inc_note}",
         "formula": f"{_vn(p.get('nhu_cau_tb_ngay'))} × {int(_f(p.get('thoi_gian_giao_hang')))} + {_vn(p.get('muc_ton_an_toan'))} = {_vn(rop)}",
         # Vạch tồn kho so với ROP: 100% = gấp đôi ROP
-        "bar_pct": f"{min(ton / (rop * 2), 1) * 100:.0f}%" if rop > 0 else "100%",
+        "bar_pct": f"{min(eff_ton / (rop * 2), 1) * 100:.0f}%" if rop > 0 else "100%",
         "rop_pct": "50%",
         "can_dat": can_dat,
         "status": status,
@@ -331,12 +336,12 @@ def display_row(p: Row) -> Row:
         "reason": gl.plain(str(p.get("ly_do_chon_ncc") or "")) or "Chưa có nhà cung cấp nào báo giá cho nguyên liệu này.",
         "total": _money(p.get("thanh_tien_du_kien")) if _f(p.get("thanh_tien_du_kien")) > 0 else "—",
         "total_raw": _f(p.get("thanh_tien_du_kien")),
-        "urgency": ton / rop if rop > 0 else 99.0,
+        "urgency": eff_ton / rop if rop > 0 else 99.0,
         # Nhãn ghép sẵn để giao diện không phải nối chuỗi trong foreach
-        "ton_unit": f"{_vn(ton)} {unit}",
+        "ton_unit": f"{_vn(ton)} {unit}" + (f" (+{_vn(incoming)} về)" if incoming > 0 else ""),
         "formula_full": "Dùng TB/ngày × Số ngày giao + Lượng dự phòng = "
         + f"{_vn(p.get('nhu_cau_tb_ngay'))} × {int(_f(p.get('thoi_gian_giao_hang')))} + {_vn(p.get('muc_ton_an_toan'))} = {_vn(rop)}",
-        "stock_line": f"Tồn {_vn(ton)} / Mức cần đặt {_vn(rop)} {unit}  ·  Cần đặt " + (f"{_vn(need)} {unit}" if need > 0 else "—"),
+        "stock_line": f"Tồn {_vn(ton)}{f' (+{_vn(incoming)} đang về)' if incoming > 0 else ''} / Mức cần đặt {_vn(rop)} {unit}  ·  Cần đặt " + (f"{_vn(need)} {unit}" if need > 0 else "—"),
         "ncc_score_label": f"Điểm tổng hợp {_vn(ncc.get('diem_tong_hop_mcdm'), 1)}/100" if ncc else "",
         "ncc_moq_label": f"Mua tối thiểu {_vn(ncc.get('so_luong_dat_toi_thieu'))} {unit}" if ncc else "",
     }

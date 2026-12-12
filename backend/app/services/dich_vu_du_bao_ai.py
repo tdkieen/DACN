@@ -64,7 +64,7 @@ from app.services.dich_vu_dinh_muc_bom import (
 )
 
 SO_NGAY_CAN_ML = 42
-PHUONG_PHAP_UOC_LUONG = {"UocLuong_BOM", "Ước tính tạm"}
+PHUONG_PHAP_UOC_LUONG = {"UocLuong_BOM", "Ước tính tạm", "Chưa có dữ liệu"}
 PHUONG_PHAP_KET_HOP = {"KetHop_UocLuong_ThucTe", "TrungBinh_ThucTe"}
 
 THU_MUC_DU_BAO_AI = os.path.join(

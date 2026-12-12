@@ -1,16 +1,15 @@
-"""State cho đợt bổ sung "quán mới mở dùng được ngay" (phần Frontend của Hào).
+"""State cho các trang vận hành chính của quán:
 
 - MenuState     : trang Thực đơn & Công thức (/menu).
 - SalesState    : trang Bán hàng (/ban-hang) gồm chatbox lập phiếu và nhập nhanh dạng bảng.
 - SettingsState : trang Cài đặt (/settings), trình hướng dẫn thiết lập lần đầu, số ly ước lượng cho quán mới.
 
 Tất cả là substate của State nên dùng chung token đăng nhập, client HTTP và phân quyền.
-Endpoint nào Backend chưa có (Kiên đang làm) thì giao diện vẫn chạy bằng đường dự phòng
-và báo rõ cho người dùng; hợp đồng API ghi trong docs/bo_sung_frontend_hao.md.
 """
 
 from __future__ import annotations
 
+import re
 import typing
 from datetime import date, datetime
 
@@ -19,7 +18,6 @@ import reflex as rx
 from frontend import sales_parser as sp
 from frontend.state import API_BASE, Row, State, _f, _fmt_input_num, fmt_money, fmt_num, fmt_qty
 
-# ---------- Đường dẫn API (đổi ở đây nếu Kiên đặt tên khác) ----------
 MENU_PATH = "/dinh-muc-bom/thuc-don-bom"
 MENU_STATUS_PATH = "/dinh-muc-bom/thuc-don-bom/{ma_mon}/trang-thai"  # PATCH {trang_thai: bool}
 SIMULATE_PATH = "/dinh-muc-bom/mo-phong-bom"
@@ -32,9 +30,23 @@ STORE_PATH = "/cua-hang"
 SETUP_STATUS_PATH = "/cua-hang/trang-thai-thiet-lap"
 ESTIMATE_PATH = "/du-bao-ai/so-ly-uoc-luong"  # GET / PUT {danh_sach: [{ma_mon, so_ly_moi_ngay}]}
 USERS_PATH = "/auth/users"
+CHANGE_PASSWORD_PATH = "/auth/change-password"
 
-MENU_CATEGORIES = ["Cà phê truyền thống", "Cà phê máy", "Trà & Trà sữa", "Đá xay", "Nước ép & Sinh tố", "Khác"]
+MENU_CATEGORIES = [
+    "Cà phê truyền thống",
+    "Cà phê máy",
+    "Trà trái cây",
+    "Trà sữa",
+    "Trà xanh",
+    "Socola & Cacao",
+    "Đá xay",
+    "Nước ép & Sinh tố",
+    "Đồ ăn & Bánh ngọt",
+    "Khác",
+]
 ROLE_OPTIONS = [("QUAN_LY", "Quản lý cửa hàng"), ("NHAN_VIEN_KHO", "Nhân viên kho"), ("ADMIN", "Quản trị hệ thống")]
+
+_BOM_QTY_RE = re.compile(r"^(\d+(?:\.\d+)?)\s*(g|gr|gam|ml|l|lit|lít|kg)?$")
 
 
 def _num(raw: typing.Any) -> float | None:
@@ -43,6 +55,60 @@ def _num(raw: typing.Any) -> float | None:
         return float(str(raw).strip().replace(" ", "").replace(",", "."))
     except (TypeError, ValueError):
         return None
+
+
+def fmt_bom_num(val: typing.Any) -> str:
+    """Giữ tối đa 6 chữ số thập phân có nghĩa cho định mức BOM: 0.003 -> '0.003', 0.025 -> '0.025', 1.0 -> '1'."""
+    x = round(_f(val), 6)
+    if x == int(x):
+        return str(int(x))
+    return f"{x:.6f}".rstrip("0").rstrip(".")
+
+
+def parse_bom_qty(raw: typing.Any, unit: str = "") -> float | None:
+    """Chuyển ô nhập định lượng BOM sang đơn vị kho, hỗ trợ gõ nhanh '25g' -> 0.025 (kg), '180ml' -> 0.18 (lít/hộp 1L)."""
+    s = str(raw or "").strip().lower().replace(",", ".")
+    if not s:
+        return None
+    m = _BOM_QTY_RE.match(s)
+    if not m:
+        return None
+    val = float(m.group(1))
+    suffix = m.group(2) or ""
+    u = str(unit or "").strip().lower()
+    if not suffix:
+        return round(val, 6)
+    if suffix in ("g", "gr", "gam"):
+        if u == "kg":
+            return round(val / 1000.0, 6)
+        if u in ("g", "gr", "gam"):
+            return round(val, 6)
+        return None
+    if suffix == "ml":
+        if u in ("lít", "lit", "l", "hộp"):
+            return round(val / 1000.0, 6)
+        if u == "ml":
+            return round(val, 6)
+        return None
+    if suffix == "kg":
+        return round(val, 6) if u == "kg" else None
+    if suffix in ("l", "lit", "lít"):
+        return round(val, 6) if u in ("lít", "lit", "l", "hộp") else None
+    return None
+
+
+def bom_equiv_hint(qty: float | None, unit: str = "") -> str:
+    """Gợi ý quy đổi trực quan cho chủ quán: 0.025 kg -> '= 25 g', 0.18 hộp -> '≈ 180 ml (hộp 1L)'."""
+    if qty is None or qty <= 0:
+        return ""
+    u = str(unit or "").strip().lower()
+    if u == "kg" and qty < 1.0:
+        return f"= {fmt_num(qty * 1000.0, 1)} g"
+    if u in ("lít", "lit", "l") and qty < 1.0:
+        return f"= {fmt_num(qty * 1000.0, 1)} ml"
+    if u == "hộp" and qty < 1.0:
+        return f"≈ {fmt_num(qty * 1000.0, 0)} ml (hộp 1L)"
+    return ""
 
 
 def _money_in(raw: typing.Any) -> float | None:
@@ -75,6 +141,7 @@ class MenuState(State):
     menu_error: str = ""
     menu_show_inactive: bool = True
     menu_search: str = ""
+    menu_category_filter: str = "ALL"
 
     menu_dialog_open: bool = False
     menu_edit_id: int = 0
@@ -94,7 +161,9 @@ class MenuState(State):
         try:
             async with self._client() as client:
                 res = await client.get(MENU_PATH)
-                self.ingredients = await self._get(client, "/ingredients") or self.ingredients
+                self.ingredients = await self._get(client, "/ingredients", {"bao_gom_ngung_dung": "true"}) or self.ingredients
+                self.suppliers = await self._get(client, "/suppliers") or self.suppliers
+                self.batches = await self._get(client, "/inventory/batches", {"chi_con_ton": "true"}) or self.batches
             if res.status_code == 200:
                 self.menu_items = res.json() or []
                 self.menu_status = "ok"
@@ -112,18 +181,44 @@ class MenuState(State):
     def set_menu_search(self, val: str):
         self.menu_search = val
 
+    def set_menu_category_filter(self, val: str):
+        self.menu_category_filter = val
+
     def set_menu_show_inactive(self, val: bool):
         self.menu_show_inactive = val
 
     @rx.var
+    def menu_category_options(self) -> list[str]:
+        opts = list(MENU_CATEGORIES)
+        for m in self.menu_items:
+            cat = str(m.get("danh_muc") or "").strip()
+            if cat and cat not in opts:
+                opts.append(cat)
+        return opts
+
+    @rx.var
     def ingredient_price_map(self) -> dict[str, float]:
-        """Đơn giá nguyên liệu ước tính lấy từ các công thức đã có (Backend tính từ báo giá NCC)."""
+        """Đơn giá chuẩn: ưu tiên thấp nhất từ báo giá NCC đang hoạt động, dự phòng từ công thức có sẵn & lô nhập."""
         prices: dict[str, float] = {}
+        for s in self.suppliers:
+            if not s.get("trang_thai", True):
+                continue
+            for q in s.get("quotations", []) or []:
+                iid = str(q.get("ma_nguyen_lieu") or "")
+                p = _f(q.get("don_gia"))
+                if iid and p > 0 and (iid not in prices or p < prices[iid]):
+                    prices[iid] = p
         for m in self.menu_items:
             for r in m.get("cong_thuc_bom", []) or []:
+                iid = str(r.get("ma_nguyen_lieu") or "")
                 p = _f(r.get("don_gia_nguyen_lieu_uoc_tinh"))
-                if p > 0:
-                    prices[str(r.get("ma_nguyen_lieu"))] = p
+                if iid and p > 0 and iid not in prices:
+                    prices[iid] = p
+        for b in self.batches:
+            iid = str(b.get("ma_nguyen_lieu") or "")
+            p = _f(b.get("don_gia_nhap"))
+            if iid and p > 0 and iid not in prices:
+                prices[iid] = p
         return prices
 
     @rx.var
@@ -134,17 +229,20 @@ class MenuState(State):
             active = bool(m.get("trang_thai", True))
             if not active and not self.menu_show_inactive:
                 continue
-            if q and q not in sp.normalize(m.get("ten_mon", "")):
+            cat = str(m.get("danh_muc") or "—")
+            if self.menu_category_filter != "ALL" and cat != self.menu_category_filter:
+                continue
+            if q and q not in sp.normalize(m.get("ten_mon", "")) and q not in sp.normalize(cat):
                 continue
             recipe = m.get("cong_thuc_bom", []) or []
-            parts = [f"{fmt_num(r.get('so_luong_tieu_hao'), 3)} {r.get('don_vi_tinh', '')} {r.get('ten_nguyen_lieu', '')}" for r in recipe]
+            parts = [f"{fmt_num(r.get('so_luong_tieu_hao'), 4)} {r.get('don_vi_tinh', '')} {r.get('ten_nguyen_lieu', '')}" for r in recipe]
             price = _f(m.get("don_gia_ban"))
             cost = _f(m.get("gia_von_nguyen_lieu"))
             margin = _f(m.get("ty_suat_loi_nhuan_gop"))
             rows.append({
                 "id": int(_f(m.get("ma_mon"))),
                 "ten": str(m.get("ten_mon", "")),
-                "danh_muc": str(m.get("danh_muc") or "—"),
+                "danh_muc": cat,
                 "gia_ban": fmt_money(price),
                 "gia_von": fmt_money(cost) if recipe else "Chưa có công thức",
                 "lai": f"Lãi gộp {fmt_num(margin, 1)}%" if recipe else "",
@@ -169,10 +267,19 @@ class MenuState(State):
 
     @rx.var
     def menu_ing_options(self) -> list[dict[str, str]]:
-        return [
-            {"value": str(i.get("ma_nguyen_lieu")), "label": f"{i.get('ten_nguyen_lieu', '')} ({i.get('don_vi_tinh', '')})"}
-            for i in sorted(self.ingredients, key=lambda x: str(x.get("ten_nguyen_lieu", "")))
-        ]
+        selected_ids = {ln.get("ma_nguyen_lieu", "") for ln in self.menu_lines if ln.get("ma_nguyen_lieu")}
+        opts: list[dict[str, str]] = []
+        for i in sorted(self.ingredients, key=lambda x: str(x.get("ten_nguyen_lieu", ""))):
+            iid = str(i.get("ma_nguyen_lieu"))
+            active = bool(i.get("trang_thai", True))
+            if not active and iid not in selected_ids:
+                continue
+            suffix = "" if active else " · Ngừng dùng"
+            opts.append({
+                "value": iid,
+                "label": f"{i.get('ten_nguyen_lieu', '')} ({i.get('don_vi_tinh', '')}){suffix}",
+            })
+        return opts
 
     # ---------- form thêm / sửa món ----------
 
@@ -193,7 +300,7 @@ class MenuState(State):
             "don_gia_ban": fmt_num(m.get("don_gia_ban"), 0),
         }
         self.menu_lines = [
-            {"ma_nguyen_lieu": str(r.get("ma_nguyen_lieu")), "so_luong": _fmt_input_num(r.get("so_luong_tieu_hao"))}
+            {"ma_nguyen_lieu": str(r.get("ma_nguyen_lieu")), "so_luong": fmt_bom_num(r.get("so_luong_tieu_hao"))}
             for r in (m.get("cong_thuc_bom") or [])
         ] or [{"ma_nguyen_lieu": "", "so_luong": ""}]
         self.menu_dialog_open = True
@@ -226,25 +333,29 @@ class MenuState(State):
         out = []
         for idx, ln in enumerate(self.menu_lines):
             iid = ln.get("ma_nguyen_lieu", "")
-            qty = _num(ln.get("so_luong"))
+            unit = units.get(iid, "")
+            raw = ln.get("so_luong", "")
+            qty = parse_bom_qty(raw, unit)
             cost = (qty or 0) * prices.get(iid, 0)
             out.append({
                 "idx": str(idx),
                 "ma_nguyen_lieu": iid,
-                "so_luong": ln.get("so_luong", ""),
-                "unit": units.get(iid, ""),
+                "so_luong": raw,
+                "unit": unit,
+                "equiv": bom_equiv_hint(qty, unit),
                 "cost": fmt_money(cost) if cost > 0 else ("—" if iid else ""),
-                "invalid": "1" if (ln.get("so_luong", "") and (qty is None or qty <= 0)) else "",
+                "invalid": "1" if (str(raw).strip() and (qty is None or qty <= 0)) else "",
             })
         return out
 
     @rx.var
     def menu_form_cost(self) -> str:
+        units = {str(i.get("ma_nguyen_lieu")): str(i.get("don_vi_tinh", "")) for i in self.ingredients}
         prices = self.ingredient_price_map
         total, unknown = 0.0, 0
         for ln in self.menu_lines:
-            qty = _num(ln.get("so_luong")) or 0
             iid = ln.get("ma_nguyen_lieu", "")
+            qty = parse_bom_qty(ln.get("so_luong"), units.get(iid, "")) or 0
             if not iid or qty <= 0:
                 continue
             if iid in prices:
@@ -258,9 +369,14 @@ class MenuState(State):
 
     @rx.var
     def menu_form_margin(self) -> str:
+        units = {str(i.get("ma_nguyen_lieu")): str(i.get("don_vi_tinh", "")) for i in self.ingredients}
         price = _money_in(self.menu_form.get("don_gia_ban"))
         prices = self.ingredient_price_map
-        cost = sum((_num(ln.get("so_luong")) or 0) * prices.get(ln.get("ma_nguyen_lieu", ""), 0) for ln in self.menu_lines)
+        cost = sum(
+            (parse_bom_qty(ln.get("so_luong"), units.get(ln.get("ma_nguyen_lieu", ""), "")) or 0)
+            * prices.get(ln.get("ma_nguyen_lieu", ""), 0)
+            for ln in self.menu_lines
+        )
         if not price or price <= 0 or cost <= 0:
             return ""
         return f"Lãi gộp dự kiến {fmt_num((price - cost) / price * 100, 1)}% mỗi ly"
@@ -275,7 +391,8 @@ class MenuState(State):
         if not price or price <= 0:
             yield rx.toast.error("Giá bán phải là số lớn hơn 0 (VD: 29000).")
             return
-        valid_ids = {str(i.get("ma_nguyen_lieu")) for i in self.ingredients}
+        units = {str(i.get("ma_nguyen_lieu")): str(i.get("don_vi_tinh", "")) for i in self.ingredients}
+        valid_ids = set(units.keys())
         lines, seen = [], set()
         for n, ln in enumerate(self.menu_lines, start=1):
             iid, raw_qty = ln.get("ma_nguyen_lieu", ""), ln.get("so_luong", "")
@@ -284,9 +401,10 @@ class MenuState(State):
             if not iid or iid not in valid_ids:
                 yield rx.toast.error(f"Dòng {n}: hãy chọn nguyên liệu có trong kho.")
                 return
-            qty = _num(raw_qty)
+            unit = units.get(iid, "")
+            qty = parse_bom_qty(raw_qty, unit)
             if qty is None or qty <= 0:
-                yield rx.toast.error(f"Dòng {n}: định lượng phải là số lớn hơn 0.")
+                yield rx.toast.error(f"Dòng {n}: định lượng không hợp lệ (nhập số > 0, hoặc 25g cho kg / 180ml cho lít, hộp 1L).")
                 return
             if iid in seen:
                 yield rx.toast.error(f"Dòng {n}: nguyên liệu bị lặp, hãy gộp thành một dòng.")
@@ -335,7 +453,7 @@ class MenuState(State):
                 yield rx.toast.success("Đã mở bán lại món." if new_status else "Đã ngừng bán món. Món sẽ không hiện ở trang Bán hàng.")
                 yield MenuState.load_menu
             elif self._is_missing_route(res):
-                yield rx.toast.warning("Backend chưa có API ngừng bán món (PATCH " + MENU_STATUS_PATH + "). Kiên đang bổ sung.")
+                yield rx.toast.warning("Chức năng ngừng bán món hiện chưa sẵn sàng trên máy chủ.")
             else:
                 yield rx.toast.error(f"Không đổi được trạng thái: {_detail(res)}")
         except Exception as e:
@@ -364,6 +482,7 @@ class SalesState(State):
     sales_week_summary: dict[str, str] = {"phieu": "0", "ly": "0", "doanh_thu": "0 ₫", "so_ngay": "0/7 ngày"}
     sales_week_selected_day: str = ""  # "" = tất cả 7 ngày; hoặc "YYYY-MM-DD"
     sales_week_generating: bool = False
+    sales_week_confirm_open: bool = False
 
     chat_messages: list[dict[str, str]] = [{"role": "assistant", "text": GREETING}]
     chat_input: str = ""
@@ -436,17 +555,23 @@ class SalesState(State):
 
     @rx.var
     def chat_examples(self) -> list[str]:
-        names = [str(m.get("ten_mon", "")) for m in self.sales_menu[:3]]
+        names = [str(m.get("ten_mon", "")) for m in self.sales_menu[:4]]
         if len(names) >= 2:
             first = f"ca sáng bán 30 {names[0].lower()}, 12 {names[1].lower()}"
         else:
             first = "ca sáng bán 30 bạc xỉu, 12 đen đá"
+        if len(names) >= 4:
+            second = f"chiều bán 8 {names[2].lower()}, tối 10 {names[3].lower()}"
+        elif len(names) == 3:
+            second = f"chiều bán 8 {names[2].lower()}"
+        else:
+            second = "chiều bán 8 trà đào, tối 15 cà phê sữa đá"
         return [
             first,
-            "chiều bán 8 trà đào, tối 15 cà phê sữa",
+            second,
             "nguyên liệu nào sắp hết hàng?",
+            "doanh thu 7 ngày gần đây?",
             "ROP là gì?",
-            "20 sinh tố bơ",
         ]
 
     @rx.var
@@ -522,6 +647,8 @@ class SalesState(State):
             if items:
                 sim = phieu if phieu.get("danh_sach_nguyen_lieu_tieu_hao") is not None else None
                 await self._build_preview(client, items, sim=sim)
+        elif phieu is None and "đã xóa phiếu xem trước" in reply.lower():
+            self._clear_preview()
         if not reply and not data.get("cau_hoi") and not phieu:
             self._say("Mình chưa hiểu ý bạn. Bạn gõ theo mẫu “ca sáng bán 30 bạc xỉu, 12 đen đá” nhé.")
 
@@ -616,11 +743,12 @@ class SalesState(State):
             safety = _f(x.get("muc_ton_an_toan"))
             short = before < used
             low = (not short) and after <= safety
+            # Giữ số thập phân chính xác khi bóc tách BOM (tránh 0,36 hộp bị làm tròn thành − 0 hộp)
             rows.append({
                 "ten": str(x.get("ten_nguyen_lieu", "")),
-                "used": f"− {fmt_qty(used, unit, 3)} {unit}",
-                "before": f"{fmt_qty(before, unit)} {unit}",
-                "after": f"{fmt_qty(after, unit)} {unit}" if not short else f"Thiếu {fmt_qty(used - before, unit)} {unit}",
+                "used": f"− {fmt_num(used, 3)} {unit}",
+                "before": f"{fmt_num(before, 2)} {unit}",
+                "after": f"{fmt_num(after, 2)} {unit}" if not short else f"Thiếu {fmt_num(used - before, 3)} {unit}",
                 "tone": "danger" if short else ("warning" if low else "neutral"),
                 "note": "Không đủ hàng" if short else ("Dưới lượng dự phòng" if low else ""),
             })
@@ -682,8 +810,15 @@ class SalesState(State):
             yield rx.toast.warning(self.preview_warning)
         yield rx.toast.success("Đã ghi phiếu bán hàng và trừ kho.")
 
+    def set_preview_date(self, val: str):
+        if val and not self.preview_confirmed:
+            self.preview_date = val
+            self.quick_date = val
+
     def edit_preview(self):
         """Chuyển phiếu đang xem sang bảng nhập nhanh để sửa từng dòng."""
+        if self.preview_date:
+            self.quick_date = self.preview_date
         self.quick_rows = [
             {"ma_mon": str(ln["ma_mon"]), "so_ly": _fmt_input_num(ln["so_ly"]), "ca": ln["ca"]} for ln in self.preview_lines
         ] or [{"ma_mon": "", "so_ly": "", "ca": self.quick_shift}]
@@ -789,9 +924,13 @@ class SalesState(State):
     def select_sales_week_day(self, iso_day: str):
         self.sales_week_selected_day = "" if self.sales_week_selected_day == iso_day else iso_day
 
+    def set_sales_week_confirm_open(self, val: bool):
+        self.sales_week_confirm_open = bool(val)
+
     async def generate_sales_week_from_sunday(self):
         if self.sales_week_generating:
             return
+        self.sales_week_confirm_open = False
         self.sales_week_generating = True
         yield
         try:
@@ -863,6 +1002,17 @@ class SettingsState(State):
     staff: list[Row] = []
     staff_status: str = "idle"  # idle | loading | ok | forbidden | error
     staff_error: str = ""
+    staff_dialog_open: bool = False
+    staff_form: dict[str, str] = {"ten_nguoi_dung": "", "email": "", "mat_khau": "", "vai_tro": "NHAN_VIEN_KHO"}
+    staff_saving: bool = False
+
+    reset_pw_user_id: str = ""
+    reset_pw_user_name: str = ""
+    reset_pw_value: str = ""
+    reset_pw_saving: bool = False
+
+    own_pw_form: dict[str, str] = {"mat_khau_cu": "", "mat_khau_moi": "", "xac_nhan": ""}
+    own_pw_saving: bool = False
 
     setup_flags: dict[str, bool] = {"store": False, "ingredients": False, "menu": False, "suppliers": False}
     setup_source: str = ""  # api | derived
@@ -876,7 +1026,8 @@ class SettingsState(State):
     est_saving: bool = False
     est_source: str = ""  # api | local
 
-    # Sinh dữ liệu bán hàng mô phỏng hằng ngày (lịch nền + nút chạy tay demo)
+    # Sinh dữ liệu bán hàng mô phỏng hằng ngày (thu gọn mặc định để tránh bấm nhầm khi vận hành thật)
+    show_sim_tools: bool = False
     sim_date: str = ""
     sim_running: bool = False
     sim_auto_enabled: bool = False
@@ -885,20 +1036,32 @@ class SettingsState(State):
     sim_data_progress: str = ""
     sim_last_message: str = ""
 
-    # ---------- thông tin quán ----------
+    def _sync_store_form(self):
+        self.store_form = {
+            "ten_cua_hang": self.store_name,
+            "chi_nhanh": self.store_branch,
+            "dia_chi": self.store_address,
+            "so_dien_thoai": self.store_phone,
+            "gio_mo_cua": self.store_hours,
+        }
+
+    def toggle_sim_tools(self):
+        self.show_sim_tools = not self.show_sim_tools
+
+    # ---------- thông tin nhà hàng / quán ----------
 
     async def load_settings(self):
         if not self._allowed("/settings"):
             return
         if not self.sim_date:
             self.sim_date = date.today().isoformat()
-        self.store_form = {"ten_cua_hang": self.store_name, "chi_nhanh": self.store_branch, "dia_chi": self.store_address}
+        self._sync_store_form()
         self.staff_status = "loading"
         yield
         try:
             async with self._client() as client:
                 await self._fetch_store(client)
-                self.store_form = {"ten_cua_hang": self.store_name, "chi_nhanh": self.store_branch, "dia_chi": self.store_address}
+                self._sync_store_form()
                 await self._fetch_sim_status(client)
                 res = await client.get(USERS_PATH)
                 if res.status_code == 200:
@@ -990,35 +1153,191 @@ class SettingsState(State):
         finally:
             self.sim_running = False
 
-    async def save_store(self):
+    async def _save_store_request(self) -> tuple[bool, str, str]:
+        """Gửi PUT /cua-hang và chỉ cập nhật state khi máy chủ lưu thành công (hoặc chưa có route)."""
         f = self.store_form
         name = f.get("ten_cua_hang", "").strip()
         if not name:
-            yield rx.toast.error("Vui lòng nhập tên quán.")
-            return
-        body = {"ten_cua_hang": name, "chi_nhanh": f.get("chi_nhanh", "").strip(), "dia_chi": f.get("dia_chi", "").strip()}
-        self.store_saving = True
-        yield
+            return False, "error", "Vui lòng nhập tên nhà hàng / quán."
+        body = {
+            "ten_cua_hang": name,
+            "chi_nhanh": f.get("chi_nhanh", "").strip(),
+            "dia_chi": f.get("dia_chi", "").strip(),
+            "so_dien_thoai": f.get("so_dien_thoai", "").strip(),
+            "gio_mo_cua": f.get("gio_mo_cua", "").strip(),
+        }
         try:
             async with self._client() as client:
                 res = await client.put(STORE_PATH, json=body)
-            self.store_name, self.store_branch, self.store_address = body["ten_cua_hang"], body["chi_nhanh"], body["dia_chi"]
-            self.store_configured = "1"
             if res.status_code in (200, 201):
+                self.store_name = body["ten_cua_hang"]
+                self.store_branch = body["chi_nhanh"]
+                self.store_address = body["dia_chi"]
+                self.store_phone = body["so_dien_thoai"]
+                self.store_hours = body["gio_mo_cua"]
+                self.store_configured = "1"
                 self.store_source = "api"
-                yield rx.toast.success("Đã lưu thông tin quán.")
-            elif self._is_missing_route(res):
+                self.setup_flags = {**self.setup_flags, "store": True}
+                return True, "success", "Đã lưu thông tin nhà hàng."
+            if self._is_missing_route(res):
+                self.store_name = body["ten_cua_hang"]
+                self.store_branch = body["chi_nhanh"]
+                self.store_address = body["dia_chi"]
+                self.store_phone = body["so_dien_thoai"]
+                self.store_hours = body["gio_mo_cua"]
+                self.store_configured = "1"
                 self.store_source = "local"
-                yield rx.toast.info("Đã lưu trên trình duyệt này. Khi Backend có API /cua-hang, thông tin sẽ lưu vào cơ sở dữ liệu.")
-            elif res.status_code == 403:
-                yield rx.toast.error("Chỉ Quản lý hoặc Quản trị được sửa thông tin quán.")
-            else:
-                yield rx.toast.error(f"Lưu thất bại: {_detail(res)}")
-            self.setup_flags = {**self.setup_flags, "store": True}
+                self.setup_flags = {**self.setup_flags, "store": True}
+                return True, "info", "Đã lưu tạm trên trình duyệt này."
+            if res.status_code == 403:
+                return False, "error", "Chỉ Quản lý hoặc Quản trị được sửa thông tin nhà hàng."
+            return False, "error", f"Lưu thất bại: {_detail(res)}"
+        except Exception as e:
+            return False, "error", f"Lỗi kết nối: {e}"
+
+    async def save_store(self):
+        self.store_saving = True
+        yield
+        try:
+            _ok, level, msg = await self._save_store_request()
+        finally:
+            self.store_saving = False
+        if level == "success":
+            yield rx.toast.success(msg)
+        elif level == "info":
+            yield rx.toast.info(msg)
+        else:
+            yield rx.toast.error(msg)
+        if self.session_expired:
+            yield self._force_logout()
+
+    # ---------- quản lý nhân viên (ADMIN) ----------
+
+    def open_add_staff(self):
+        self.staff_form = {"ten_nguoi_dung": "", "email": "", "mat_khau": "", "vai_tro": "NHAN_VIEN_KHO"}
+        self.staff_dialog_open = True
+
+    def set_staff_dialog_open(self, val: bool):
+        self.staff_dialog_open = val
+
+    def set_staff_field(self, field: str, val: str):
+        self.staff_form = {**self.staff_form, field: val}
+
+    async def create_staff(self):
+        f = self.staff_form
+        name = f.get("ten_nguoi_dung", "").strip()
+        email = f.get("email", "").strip().lower()
+        pw = f.get("mat_khau", "").strip()
+        role = f.get("vai_tro", "NHAN_VIEN_KHO").strip().upper()
+        if not name:
+            yield rx.toast.error("Vui lòng nhập họ tên nhân viên.")
+            return
+        if "@" not in email or "." not in email.split("@", 1)[-1]:
+            yield rx.toast.error("Email chưa đúng định dạng (VD: kho2@nhahang.vn).")
+            return
+        if len(pw) < 6:
+            yield rx.toast.error("Mật khẩu phải có ít nhất 6 ký tự.")
+            return
+        self.staff_saving = True
+        yield
+        try:
+            async with self._client() as client:
+                res = await client.post(
+                    USERS_PATH,
+                    json={"ten_nguoi_dung": name, "email": email, "mat_khau": pw, "vai_tro": role, "trang_thai": True},
+                )
+                if res.status_code in (200, 201):
+                    users_res = await client.get(USERS_PATH)
+                    if users_res.status_code == 200:
+                        self.staff = users_res.json() or []
+                    self.staff_dialog_open = False
+                    yield rx.toast.success(f"Đã tạo tài khoản cho “{name}”.")
+                elif res.status_code == 403:
+                    yield rx.toast.error("Chỉ tài khoản Quản trị hệ thống mới được thêm nhân viên.")
+                else:
+                    yield rx.toast.error(f"Không tạo được tài khoản: {_detail(res)}")
         except Exception as e:
             yield rx.toast.error(f"Lỗi kết nối: {e}")
         finally:
-            self.store_saving = False
+            self.staff_saving = False
+        if self.session_expired:
+            yield self._force_logout()
+
+    def open_reset_pw(self, user_id: str, user_name: str):
+        self.reset_pw_user_id = str(user_id)
+        self.reset_pw_user_name = str(user_name)
+        self.reset_pw_value = ""
+
+    def close_reset_pw(self, _open: bool = False):
+        if not self.reset_pw_saving:
+            self.reset_pw_user_id = ""
+            self.reset_pw_value = ""
+
+    def set_reset_pw_value(self, val: str):
+        self.reset_pw_value = val
+
+    async def submit_reset_pw(self):
+        uid = self.reset_pw_user_id
+        pw = self.reset_pw_value.strip()
+        if not uid:
+            return
+        if len(pw) < 6:
+            yield rx.toast.error("Mật khẩu mới phải có ít nhất 6 ký tự.")
+            return
+        self.reset_pw_saving = True
+        yield
+        try:
+            async with self._client() as client:
+                res = await client.patch(f"{USERS_PATH}/{uid}", json={"mat_khau": pw})
+            if res.status_code == 200:
+                name = self.reset_pw_user_name
+                self.reset_pw_user_id = ""
+                self.reset_pw_value = ""
+                yield rx.toast.success(f"Đã đặt lại mật khẩu cho “{name}”.")
+            else:
+                yield rx.toast.error(f"Không đặt lại được mật khẩu: {_detail(res)}")
+        except Exception as e:
+            yield rx.toast.error(f"Lỗi kết nối: {e}")
+        finally:
+            self.reset_pw_saving = False
+        if self.session_expired:
+            yield self._force_logout()
+
+    # ---------- tự đổi mật khẩu của người đang đăng nhập ----------
+
+    def set_own_pw_field(self, field: str, val: str):
+        self.own_pw_form = {**self.own_pw_form, field: val}
+
+    async def change_own_password(self):
+        f = self.own_pw_form
+        old_pw = f.get("mat_khau_cu", "")
+        new_pw = f.get("mat_khau_moi", "").strip()
+        confirm = f.get("xac_nhan", "").strip()
+        if not old_pw or not new_pw:
+            yield rx.toast.error("Vui lòng nhập đầy đủ mật khẩu hiện tại và mật khẩu mới.")
+            return
+        if len(new_pw) < 6:
+            yield rx.toast.error("Mật khẩu mới phải có ít nhất 6 ký tự.")
+            return
+        if new_pw != confirm:
+            yield rx.toast.error("Xác nhận mật khẩu mới không khớp.")
+            return
+        self.own_pw_saving = True
+        yield
+        try:
+            async with self._client() as client:
+                res = await client.post(CHANGE_PASSWORD_PATH, json={"mat_khau_cu": old_pw, "mat_khau_moi": new_pw})
+            if res.status_code == 200:
+                self.own_pw_form = {"mat_khau_cu": "", "mat_khau_moi": "", "xac_nhan": ""}
+                yield rx.toast.success("Đã đổi mật khẩu thành công.")
+            else:
+                yield rx.toast.error(_detail(res))
+        except Exception as e:
+            yield rx.toast.error(f"Lỗi kết nối: {e}")
+        finally:
+            self.own_pw_saving = False
+        if self.session_expired:
+            yield self._force_logout()
 
     @rx.var
     def staff_rows(self) -> list[dict[str, str]]:
@@ -1043,7 +1362,7 @@ class SettingsState(State):
                 self.staff = [({**u, "vai_tro": role} if str(u.get("ma_nguoi_dung")) == str(user_id) else u) for u in self.staff]
                 yield rx.toast.success("Đã đổi vai trò.")
             elif self._is_missing_route(res):
-                yield rx.toast.warning("Backend chưa có API đổi vai trò (PATCH /auth/users/{id}). Kiên đang bổ sung.")
+                yield rx.toast.warning("Chức năng đổi vai trò hiện chưa sẵn sàng trên máy chủ.")
             else:
                 yield rx.toast.error(f"Không đổi được vai trò: {_detail(res)}")
         except Exception as e:
@@ -1058,7 +1377,7 @@ class SettingsState(State):
                 self.staff = [({**u, "trang_thai": new_status} if str(u.get("ma_nguoi_dung")) == str(user_id) else u) for u in self.staff]
                 yield rx.toast.success("Đã mở khóa tài khoản." if new_status else "Đã khóa tài khoản.")
             elif self._is_missing_route(res):
-                yield rx.toast.warning("Backend chưa có API khóa tài khoản (PATCH /auth/users/{id}). Kiên đang bổ sung.")
+                yield rx.toast.warning("Chức năng khóa tài khoản hiện chưa sẵn sàng trên máy chủ.")
             else:
                 yield rx.toast.error(f"Không đổi được trạng thái: {_detail(res)}")
         except Exception as e:
@@ -1067,7 +1386,7 @@ class SettingsState(State):
     # ---------- trạng thái thiết lập & trình hướng dẫn ----------
 
     async def load_setup_status(self):
-        if not self._allowed("/dashboard"):
+        if not (self._allowed("/dashboard") or self._allowed("/settings")):
             return
         try:
             async with self._client() as client:
@@ -1098,7 +1417,7 @@ class SettingsState(State):
             if not self.setup_flags.get("ingredients") and not self.wizard_dismissed:
                 self.wizard_open = True
                 self.wizard_step = 1 if not self.setup_flags.get("store") else 2
-                self.store_form = {"ten_cua_hang": self.store_name, "chi_nhanh": self.store_branch, "dia_chi": self.store_address}
+                self._sync_store_form()
         except Exception:
             self.setup_loaded = False
 
@@ -1118,7 +1437,7 @@ class SettingsState(State):
     def setup_steps(self) -> list[dict[str, str]]:
         f = self.setup_flags
         steps = [
-            ("1", "store", "Thông tin quán", "Tên quán, chi nhánh, địa chỉ", "/settings"),
+            ("1", "store", "Thông tin nhà hàng", "Tên quán, địa chỉ, số điện thoại và giờ mở cửa", "/settings"),
             ("2", "ingredients", "Nguyên liệu", "Cà phê, sữa, đường, ly… đang có trong kho", "/inventory"),
             ("3", "menu", "Thực đơn & công thức", "Món bán, giá bán và lượng nguyên liệu mỗi ly", "/menu"),
             ("4", "suppliers", "Nhà cung cấp & báo giá", "Ít nhất một nhà cung cấp có báo giá", "/suppliers"),
@@ -1132,7 +1451,7 @@ class SettingsState(State):
         self.wizard_open = True
         first = next((i for i, k in enumerate(["store", "ingredients", "menu", "suppliers"], start=1) if not self.setup_flags.get(k)), 1)
         self.wizard_step = first
-        self.store_form = {"ten_cua_hang": self.store_name, "chi_nhanh": self.store_branch, "dia_chi": self.store_address}
+        self._sync_store_form()
 
     def set_wizard_open(self, val: bool):
         self.wizard_open = val
@@ -1148,9 +1467,20 @@ class SettingsState(State):
     def wizard_prev(self):
         self.wizard_step = max(1, self.wizard_step - 1)
 
-    def wizard_save_store(self):
-        self.wizard_step = 2
-        return SettingsState.save_store
+    async def wizard_save_store(self):
+        self.store_saving = True
+        yield
+        try:
+            ok, level, msg = await self._save_store_request()
+        finally:
+            self.store_saving = False
+        if ok:
+            self.wizard_step = 2
+            yield rx.toast.success(msg) if level == "success" else rx.toast.info(msg)
+        else:
+            yield rx.toast.error(msg)
+        if self.session_expired:
+            yield self._force_logout()
 
     def wizard_goto_page(self, href: str):
         self.wizard_open = False
@@ -1215,7 +1545,7 @@ class SettingsState(State):
                 yield State.load_forecast
             elif self._is_missing_route(res):
                 self.est_source = "local"
-                yield rx.toast.info("Đã giữ số ly trên giao diện. Backend chưa có API lưu số ly ước lượng (Kiên đang làm).")
+                yield rx.toast.info("Đã giữ số ly tạm thời trên giao diện (máy chủ chưa hỗ trợ lưu số ly ước lượng).")
             else:
                 yield rx.toast.error(f"Lưu thất bại: {_detail(res)}")
         except Exception as e:

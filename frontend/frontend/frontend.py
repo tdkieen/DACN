@@ -50,7 +50,7 @@ PAGES = [
     # Đợt bổ sung: quán mới mở dùng được ngay
     (menu_page, "/menu", "Thực đơn & Công thức", MenuState.load_menu),
     (sales_page, "/ban-hang", "Bán hàng", SalesState.load_sales_page),
-    (settings_page, "/settings", "Cài đặt", SettingsState.load_settings),
+    (settings_page, "/settings", "Cài đặt", [SettingsState.load_settings, SettingsState.load_setup_status]),
 ]
 
 for component, route, title, loader in PAGES:

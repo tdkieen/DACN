@@ -469,3 +469,400 @@ def test_crud_validation_and_supplier_quotation_guards(client, manager_headers, 
     assert client.delete(f"/api/v1/suppliers/{sid}", headers=manager_headers).status_code == 200
     active_ids = {s["ma_nha_cung_cap"] for s in client.get("/api/v1/suppliers").json()}
     assert sid not in active_ids
+
+
+def test_part2_inventory_initial_batch_reconcile_soft_delete_and_cold_start(
+    client, manager_headers, warehouse_headers
+):
+    from datetime import date, timedelta
+
+    # 1. Validation: tồn tối đa < lượng dự phòng -> 400
+    bad_max = client.post(
+        "/api/v1/ingredients",
+        json={
+            "ten_nguyen_lieu": "Bột kem béo lỗi",
+            "danh_muc": "Bột & Topping",
+            "don_vi_tinh": "kg",
+            "muc_ton_an_toan": 20.0,
+            "muc_ton_toi_da": 10.0,
+            "ton_kho_hien_tai": 5.0,
+        },
+        headers=manager_headers,
+    )
+    assert bad_max.status_code == 400
+
+    # 2. Tạo nguyên liệu mới có tồn đầu kỳ & HSD -> tạo lô đầu kỳ + giao dịch NHAP + KHÔNG bịa nhu cầu
+    init_exp = (date.today() + timedelta(days=3)).isoformat()  # Cũng sắp hết hạn để kiểm tra alerts sau khi ngừng dùng
+    created = client.post(
+        "/api/v1/ingredients",
+        json={
+            "ten_nguyen_lieu": "Sữa hạnh nhân Barista",
+            "danh_muc": "Sữa & Kem",
+            "don_vi_tinh": "kg",
+            "muc_ton_an_toan": 5.0,
+            "muc_ton_toi_da": 40.0,
+            "ton_kho_hien_tai": 12.5,
+            "han_su_dung_ban_dau": init_exp,
+            "don_gia_nhap_ban_dau": 75000,
+        },
+        headers=manager_headers,
+    )
+    assert created.status_code == 201
+    ing = created.json()
+    iid = ing["ma_nguyen_lieu"]
+    assert ing["nhu_cau_du_bao_7ngay"] == 0.0
+    assert ing["diem_dat_hang_lai_rop"] == 5.0
+    assert ing["tinh_trang"] == "AN_TOAN"
+
+    # Kiểm tra lô đầu kỳ + đơn vị tính
+    batches = client.get("/api/v1/inventory/batches", params={"ingredient_id": iid, "chi_con_ton": "true"}).json()
+    assert len(batches) == 1
+    assert batches[0]["ma_lo_nha_cung_cap"].startswith("TON-DAU-")
+    assert batches[0]["so_luong_nhap"] == 12.5
+    assert batches[0]["so_luong_con_lai"] == 12.5
+    assert batches[0]["han_su_dung"] == init_exp
+    assert batches[0]["don_vi_tinh"] == "kg"
+    assert batches[0]["canh_bao_het_han"] is True
+
+    # Kiểm tra giao dịch NHAP đầu kỳ
+    txs = client.get("/api/v1/inventory/transactions", params={"ingredient_id": iid}).json()
+    assert any(t["loai_giao_dich"] == "NHAP" and t["so_luong"] == 12.5 for t in txs)
+
+    # Kiểm tra forecast-summary không bịa nhu cầu ảo cho nguyên liệu mới chưa có lịch sử & chưa có ước lượng BOM
+    fc_list = client.get("/api/v1/dashboard/forecast-summary").json()
+    new_fc = next(x for x in fc_list if x["ma_nguyen_lieu"] == iid)
+    assert new_fc["tong_nhu_cau_7ngay"] == 0.0
+    assert new_fc["phuong_phap"] == "Chưa có dữ liệu"
+    assert all(p["do_tin_cay"] == 0.0 and p["so_luong"] == 0.0 for p in new_fc["du_lieu_7ngay"])
+
+    # 3. Kiểm kê về 0 -> tồn kho = 0, lô hàng đồng bộ về 0, chi_con_ton=true loại bỏ lô hết hàng
+    kk_zero = client.post(
+        "/api/v1/inventory/transactions",
+        json={
+            "ma_nguyen_lieu": iid,
+            "loai_giao_dich": "KIEM_KE",
+            "so_luong": 0.0,
+            "ghi_chu": "Hết hàng cuối ca",
+        },
+        headers=warehouse_headers,
+    )
+    assert kk_zero.status_code == 201
+    assert "12.5 → 0 kg" in (kk_zero.json()["ghi_chu"] or "")
+    assert client.get(f"/api/v1/ingredients/{iid}").json()["ton_kho_hien_tai"] == 0.0
+    assert client.get("/api/v1/inventory/batches", params={"ingredient_id": iid, "chi_con_ton": "true"}).json() == []
+    all_batches = client.get("/api/v1/inventory/batches", params={"ingredient_id": iid, "chi_con_ton": "false"}).json()
+    assert len(all_batches) == 1 and all_batches[0]["so_luong_con_lai"] == 0.0
+
+    # Kiểm kê tăng lên 8.0 -> tạo lô điều chỉnh mới để tổng lô khớp 8.0
+    kk_up = client.post(
+        "/api/v1/inventory/transactions",
+        json={"ma_nguyen_lieu": iid, "loai_giao_dich": "KIEM_KE", "so_luong": 8.0},
+        headers=warehouse_headers,
+    )
+    assert kk_up.status_code == 201
+    active_after_up = client.get("/api/v1/inventory/batches", params={"ingredient_id": iid, "chi_con_ton": "true"}).json()
+    assert round(sum(b["so_luong_con_lai"] for b in active_after_up), 3) == 8.0
+
+    # 4. PUT /ingredients validation + đồng bộ lô khi sửa tồn trực tiếp
+    assert client.put(
+        f"/api/v1/ingredients/{iid}",
+        json={"muc_ton_an_toan": 50.0, "muc_ton_toi_da": 30.0},
+        headers=manager_headers,
+    ).status_code == 400
+
+    upd = client.put(
+        f"/api/v1/ingredients/{iid}",
+        json={"ton_kho_hien_tai": 5.5},
+        headers=manager_headers,
+    )
+    assert upd.status_code == 200
+    active_after_put = client.get("/api/v1/inventory/batches", params={"ingredient_id": iid, "chi_con_ton": "true"}).json()
+    assert round(sum(b["so_luong_con_lai"] for b in active_after_put), 3) == 5.5
+
+    # Thêm 1 lô sắp hết hạn để kiểm tra dashboard alerts khi ngừng dùng
+    client.post(
+        "/api/v1/inventory/batches",
+        json={
+            "ma_nguyen_lieu": iid,
+            "ma_lo_nha_cung_cap": "LOT-EXP-CHECK",
+            "so_luong_nhap": 2.0,
+            "han_su_dung": init_exp,
+            "don_gia_nhap": 75000,
+        },
+        headers=warehouse_headers,
+    )
+
+    # 5. Gắn nguyên liệu vào 1 món đang bán -> DELETE báo số món đang dùng, ẩn khỏi kho/lô/cảnh báo, PATCH khôi phục lại
+    mon = client.post(
+        "/api/v1/dinh-muc-bom/thuc-don-bom",
+        json={
+            "ten_mon": "Latte Hạnh Nhân",
+            "danh_muc": "Cà phê máy",
+            "don_gia_ban": 59000,
+            "cong_thuc_bom": [{"ma_nguyen_lieu": iid, "so_luong_tieu_hao": 0.15}],
+        },
+        headers=manager_headers,
+    )
+    assert mon.status_code == 200
+
+    del_res = client.delete(f"/api/v1/ingredients/{iid}", headers=manager_headers)
+    assert del_res.status_code == 200
+    assert del_res.json()["so_mon_dang_dung"] == 1
+
+    active_ings = client.get("/api/v1/ingredients").json()
+    assert all(x["ma_nguyen_lieu"] != iid for x in active_ings)
+
+    all_ings = client.get("/api/v1/ingredients", params={"bao_gom_ngung_dung": "true"}).json()
+    inactive_ing = next(x for x in all_ings if x["ma_nguyen_lieu"] == iid)
+    assert inactive_ing["trang_thai"] is False
+
+    # Lô & cảnh báo hết hạn phải ẩn nguyên liệu đã ngừng dùng
+    assert client.get("/api/v1/inventory/batches", params={"ingredient_id": iid}).json() == []
+    alerts = client.get("/api/v1/dashboard/alerts").json()
+    assert all(a.get("ma_nguyen_lieu") != iid for a in alerts)
+
+    # Khôi phục nguyên liệu qua PATCH /ingredients/{id}/trang-thai
+    restored = client.patch(
+        f"/api/v1/ingredients/{iid}/trang-thai",
+        json={"trang_thai": True},
+        headers=manager_headers,
+    )
+    assert restored.status_code == 200
+    assert restored.json()["trang_thai"] is True
+    assert any(x["ma_nguyen_lieu"] == iid for x in client.get("/api/v1/ingredients").json())
+    assert len(client.get("/api/v1/inventory/batches", params={"ingredient_id": iid, "chi_con_ton": "true"}).json()) >= 1
+
+
+def test_part3_bom_cost_active_supplier_batch_fallback_and_precision(
+    client, test_db_session_factory, manager_headers
+):
+    from app.models.ingredient import Ingredient
+    from app.models.recipe import MenuItem, RecipeBOM
+    from app.services.dich_vu_dinh_muc_bom import khoi_tao_thuc_don_va_dinh_muc_bom
+
+    # 1. Tạo nguyên liệu mới chỉ có đơn giá lô nhập đầu kỳ (120.000đ/kg), chưa có báo giá NCC
+    ing_res = client.post(
+        "/api/v1/ingredients",
+        json={
+            "ten_nguyen_lieu": "Bột quế Ceylon",
+            "danh_muc": "Bột & Topping",
+            "don_vi_tinh": "kg",
+            "muc_ton_an_toan": 0.5,
+            "muc_ton_toi_da": 5.0,
+            "ton_kho_hien_tai": 1.0,
+            "don_gia_nhap_ban_dau": 120000,
+        },
+        headers=manager_headers,
+    )
+    assert ing_res.status_code == 201
+    iid = ing_res.json()["ma_nguyen_lieu"]
+
+    # 2. Tạo món dùng định lượng siêu nhỏ 0.003 kg (3g) -> giữ đủ độ chính xác và tính giá vốn từ giá nhập lô (360đ)
+    mon_res = client.post(
+        "/api/v1/dinh-muc-bom/thuc-don-bom",
+        json={
+            "ten_mon": "Latte Quế Mật Ong",
+            "danh_muc": "Cà phê máy",
+            "don_gia_ban": 55000,
+            "cong_thuc_bom": [{"ma_nguyen_lieu": iid, "so_luong_tieu_hao": 0.003}],
+        },
+        headers=manager_headers,
+    )
+    assert mon_res.status_code == 200
+    mon = mon_res.json()
+    mid = mon["ma_mon"]
+    assert mon["cong_thuc_bom"][0]["so_luong_tieu_hao"] == 0.003
+    assert mon["gia_von_nguyen_lieu"] == 360.0
+
+    # 3. Thêm NCC + báo giá rẻ hơn (100.000đ/kg) -> giá vốn ưu tiên báo giá NCC đang hoạt động (300đ)
+    sup = client.post(
+        "/api/v1/suppliers",
+        json={"ten_nha_cung_cap": "NCC Gia Vị Quán", "thoi_gian_giao_du_kien": 2, "diem_uy_tin": 4.5, "diem_chat_luong": 4.5},
+        headers=manager_headers,
+    ).json()
+    sid = sup["ma_nha_cung_cap"]
+    assert client.post(
+        "/api/v1/suppliers/quotations",
+        json={"ma_nha_cung_cap": sid, "ma_nguyen_lieu": iid, "don_gia": 100000, "so_luong_dat_toi_thieu": 1, "thoi_gian_giao_hang": 2},
+        headers=manager_headers,
+    ).status_code in (200, 201)
+    menu_now = client.get("/api/v1/dinh-muc-bom/thuc-don-bom").json()
+    m_now = next(m for m in menu_now if m["ma_mon"] == mid)
+    assert m_now["gia_von_nguyen_lieu"] == 300.0
+
+    # 4. Ngừng hợp tác NCC đó -> báo giá của NCC ngừng dùng bị loại bỏ, quay lại giá lô 360đ
+    assert client.delete(f"/api/v1/suppliers/{sid}", headers=manager_headers).status_code == 200
+    menu_after_del = client.get("/api/v1/dinh-muc-bom/thuc-don-bom").json()
+    m_after = next(m for m in menu_after_del if m["ma_mon"] == mid)
+    assert m_after["gia_von_nguyen_lieu"] == 360.0
+
+    # 5. Mô phỏng 1 ly -> không làm tròn 0.003 kg thành 0
+    sim = client.post(
+        "/api/v1/dinh-muc-bom/mo-phong-bom",
+        json={"danh_sach_mon_ban": [{"ma_mon": mid, "so_luong_ly": 1}], "cap_nhat_xuat_kho": False},
+    )
+    assert sim.status_code == 200
+    used_item = sim.json()["danh_sach_nguyen_lieu_tieu_hao"][0]
+    assert used_item["tong_luong_tieu_hao"] == 0.003
+
+    # 6. CSDL quán sạch (thiếu nguyên liệu mẫu #15) -> khoi_tao_thuc_don_va_dinh_muc_bom KHÔNG tự bơm 12 món demo vỡ khóa ngoại
+    db = test_db_session_factory()
+    try:
+        db.query(RecipeBOM).delete()
+        db.query(MenuItem).delete()
+        db.query(Ingredient).filter(Ingredient.ma_nguyen_lieu == 15).delete()
+        db.commit()
+        khoi_tao_thuc_don_va_dinh_muc_bom(db)
+        assert db.query(MenuItem).count() == 0
+    finally:
+        db.close()
+
+
+def test_part4_incoming_stock_quotation_delete_and_no_fake_ensemble(
+    client, manager_headers, warehouse_headers
+):
+    # 1. Nguyên liệu mới chưa có dữ liệu bán -> kế hoạch ROP không bịa Ensemble_HW_Ridge (90%)
+    ing_res = client.post(
+        "/api/v1/ingredients",
+        json={
+            "ten_nguyen_lieu": "Trà hoa cúc khô",
+            "danh_muc": "Trà",
+            "don_vi_tinh": "kg",
+            "muc_ton_an_toan": 4.0,
+            "muc_ton_toi_da": 20.0,
+            "ton_kho_hien_tai": 10.0,
+        },
+        headers=manager_headers,
+    )
+    assert ing_res.status_code == 201
+    iid = ing_res.json()["ma_nguyen_lieu"]
+
+    plan = client.get("/api/v1/bo-sung/ke-hoach").json()
+    p_new = next(x for x in plan if x["ma_nguyen_lieu"] == iid)
+    assert p_new["mo_hinh_du_bao"] == "Chưa có dữ liệu"
+    assert p_new["do_tin_cay_du_bao_pct"] == 0.0
+    assert p_new["nhu_cau_du_bao_7ngay"] == 0.0
+    assert p_new["can_dat_hang"] is False
+
+    # 2. Thêm rồi xóa báo giá (DELETE /suppliers/quotations/{sid}/{iid})
+    assert client.post(
+        "/api/v1/suppliers/quotations",
+        json={"ma_nha_cung_cap": 1, "ma_nguyen_lieu": iid, "don_gia": 210000, "so_luong_dat_toi_thieu": 2, "thoi_gian_giao_hang": 2},
+        headers=warehouse_headers,
+    ).status_code in (200, 201)
+    assert client.delete(f"/api/v1/suppliers/quotations/1/{iid}", headers=warehouse_headers).status_code == 200
+    assert client.delete(f"/api/v1/suppliers/quotations/1/{iid}", headers=warehouse_headers).status_code == 404
+
+    # 3. Hàng đang về (hang_dang_ve): duyệt phiếu #1 (có NL #1 Robusta) -> NL #1 có hang_dang_ve > 0 & giảm nhu cầu đặt trùng
+    p1 = client.get("/api/v1/proposals/1").json()
+    robusta_line = next(d for d in p1["details"] if d["ma_nguyen_lieu"] == 1)
+    ordered_qty = robusta_line["so_luong_de_xuat"]
+
+    assert client.post(
+        "/api/v1/proposals/1/action",
+        json={"hanh_dong": "APPROVE", "y_kien": "Duyệt để kiểm tra hàng đang về"},
+        headers=manager_headers,
+    ).status_code == 200
+
+    ing1 = client.get("/api/v1/ingredients/1").json()
+    assert ing1["hang_dang_ve"] >= ordered_qty
+
+    plan_after = client.get("/api/v1/bo-sung/ke-hoach").json()
+    p_ing1 = next(x for x in plan_after if x["ma_nguyen_lieu"] == 1)
+    assert p_ing1["hang_dang_ve"] >= ordered_qty
+
+
+def test_part5_proposal_supplier_switch_no_fake_ai_and_dashboard_pulse(
+    client, test_db_session_factory, manager_headers
+):
+    from app.models.ingredient import Ingredient
+
+    # 1. Nguyên liệu thiếu nhưng KHÔNG có báo giá NCC -> tao-de-xuat trả 400 (không bịa NCC #1 / 50.000đ)
+    unquoted = client.post(
+        "/api/v1/ingredients",
+        json={
+            "ten_nguyen_lieu": "Mứt vải đóng hộp mới",
+            "danh_muc": "Bột & Topping",
+            "don_vi_tinh": "hộp",
+            "muc_ton_an_toan": 10.0,
+            "muc_ton_toi_da": 40.0,
+            "ton_kho_hien_tai": 1.0,
+        },
+        headers=manager_headers,
+    ).json()
+    unquoted_id = unquoted["ma_nguyen_lieu"]
+
+    bad_single = client.post(
+        "/api/v1/bo-sung/tao-de-xuat",
+        json={"ma_nguyen_lieu": unquoted_id, "so_luong": 10},
+        headers=manager_headers,
+    )
+    assert bad_single.status_code == 400
+
+    # 2. Đổi NCC trực tiếp trên dòng phiếu đề xuất (PUT /proposals/{pid}/details) -> tự đổi đơn giá & tổng tiền
+    p1 = client.get("/api/v1/proposals/1").json()
+    d0 = p1["details"][0]
+    ing_id = d0["ma_nguyen_lieu"]
+    orig_sup = d0["ma_nha_cung_cap"]
+    cmp = client.get(f"/api/v1/suppliers/compare/{ing_id}").json()["danh_sach_so_sanh"]
+    alt = next((x for x in cmp if x["ma_nha_cung_cap"] != orig_sup), None)
+    assert alt is not None
+
+    sw = client.put(
+        "/api/v1/proposals/1/details",
+        json={
+            "details": [{
+                "ma_chi_tiet": d0["ma_chi_tiet"],
+                "so_luong_de_xuat": d0["so_luong_de_xuat"],
+                "ma_nha_cung_cap": alt["ma_nha_cung_cap"],
+            }]
+        },
+        headers=manager_headers,
+    )
+    assert sw.status_code == 200
+    updated_d0 = next(x for x in sw.json()["details"] if x["ma_chi_tiet"] == d0["ma_chi_tiet"])
+    assert updated_d0["ma_nha_cung_cap"] == alt["ma_nha_cung_cap"]
+    assert updated_d0["don_gia_du_kien"] == alt["don_gia"]
+
+    # Đổi sang NCC chưa có báo giá cho NL này -> 400
+    no_quote_sup = client.post(
+        "/api/v1/suppliers",
+        json={"ten_nha_cung_cap": "NCC Trống Báo Giá", "thoi_gian_giao_du_kien": 2, "diem_uy_tin": 4.0, "diem_chat_luong": 4.0},
+        headers=manager_headers,
+    ).json()
+    assert client.put(
+        "/api/v1/proposals/1/details",
+        json={
+            "details": [{
+                "ma_chi_tiet": d0["ma_chi_tiet"],
+                "so_luong_de_xuat": d0["so_luong_de_xuat"],
+                "ma_nha_cung_cap": no_quote_sup["ma_nha_cung_cap"],
+            }]
+        },
+        headers=manager_headers,
+    ).status_code == 400
+
+    # 3. Đơn mua hàng có sẵn sdt_nha_cung_cap và Dashboard stats có các chỉ số vận hành hằng ngày
+    orders = client.get("/api/v1/proposals/orders").json()
+    assert len(orders) >= 1 and "sdt_nha_cung_cap" in orders[0]
+
+    stats = client.get("/api/v1/dashboard/stats").json()
+    assert "doanh_thu_hom_nay" in stats
+    assert "so_ly_hom_nay" in stats
+    assert "lo_sap_het_han" in stats
+    assert stats["tong_gia_tri_ton_kho"] > 0
+
+    # 4. Khi toàn bộ kho đều đủ hàng -> POST /proposals/generate-ai trả 400 thay vì bịa phiếu mua ảo
+    db = test_db_session_factory()
+    try:
+        for ing in db.query(Ingredient).filter(Ingredient.trang_thai == True).all():
+            ing.ton_kho_hien_tai = max(float(ing.muc_ton_toi_da or 500.0), 5000.0)
+        db.commit()
+    finally:
+        db.close()
+
+    no_need = client.post("/api/v1/proposals/generate-ai", headers=manager_headers)
+    assert no_need.status_code == 400
+
+
+

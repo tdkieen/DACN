@@ -18,6 +18,11 @@ class UserUpdate(BaseModel):
     trang_thai: Optional[bool] = None
     mat_khau: Optional[str] = None
 
+
+class ChangePasswordRequest(BaseModel):
+    mat_khau_cu: str
+    mat_khau_moi: str
+
 class UserLogin(BaseModel):
     email: str
     mat_khau: str

@@ -11,7 +11,7 @@ def top_bar(active_page: str) -> rx.Component:
     return rx.hstack(
         rx.box(mobile_nav_menu(), display=["block", "block", "none", "none"]),
         rx.hstack(
-            rx.text("Không gian làm việc", font_size="14px", color=t.MUTED, display=["none", "inline", "inline", "inline"]),
+            rx.text(State.store_name, font_size="14px", color=t.MUTED, display=["none", "inline", "inline", "inline"]),
             rx.text("/", font_size="14px", color=t.SUBTLE, display=["none", "inline", "inline", "inline"]),
             rx.text(crumb, font_size="14px", font_weight="600", color=t.INK),
             align="center",
@@ -35,30 +35,25 @@ def top_bar(active_page: str) -> rx.Component:
             spacing="2",
             display=["none", "none", "flex", "flex"],
         ),
-        rx.box(width="1px", height="30px", background=t.BORDER, margin_x="24px", display=["none", "none", "block", "block"]),
-        rx.link(
-            rx.box(
-                rx.icon("bell", size=21, color=t.TEXT),
-                rx.cond(
-                    State.alerts.length() > 0,
-                    rx.box(width="8px", height="8px", border_radius="50%", background="#F04438", position="absolute", top="0", right="0", border="2px solid #FFFFFF"),
-                    rx.fragment(),
+        rx.box(width="1px", height="30px", background=t.BORDER, margin_x="20px", display=["none", "none", "block", "block"]),
+        rx.tooltip(
+            rx.link(
+                rx.box(
+                    rx.icon("bell", size=21, color=t.TEXT),
+                    rx.cond(
+                        State.alerts.length() > 0,
+                        rx.box(width="8px", height="8px", border_radius="50%", background="#F04438", position="absolute", top="0", right="0", border="2px solid #FFFFFF"),
+                        rx.fragment(),
+                    ),
+                    position="relative",
+                    display="flex",
                 ),
-                position="relative",
-                display="flex",
+                href="/inventory",
+                aria_label="Cảnh báo tồn kho",
             ),
-            href="/inventory",
-            aria_label="Cảnh báo tồn kho",
+            content="Xem cảnh báo tồn kho",
         ),
-        rx.hstack(
-            rx.text("VI", font_size="14px", font_weight="600", color=t.INK),
-            rx.icon("chevron-down", size=14, color=t.MUTED),
-            align="center",
-            spacing="0",
-            gap="11px",
-            margin_left="29px",
-        ),
-        rx.text(State.short_role, font_size="14px", font_weight="600", color=t.INK, margin_left="32px", display=["none", "inline", "inline", "inline"]),
+        rx.text(State.short_role, font_size="14px", font_weight="600", color=t.INK, margin_left="20px", display=["none", "inline", "inline", "inline"]),
         width="100%",
         height=t.TOPBAR_H,
         min_height=t.TOPBAR_H,

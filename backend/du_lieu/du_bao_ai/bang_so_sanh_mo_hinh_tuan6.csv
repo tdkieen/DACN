@@ -1,76 +1,76 @@
 ma_nguyen_lieu,ten_nguyen_lieu,don_vi_tinh,ten_mo_hinh,nhom_mo_hinh,val_mae,val_rmse,val_mape,test_mae,test_rmse,test_mape,test_smape,test_r2,mape_ngay_thuong,mape_cuoi_tuan,cai_thien_so_voi_baseline_pct,la_mo_hinh_tot_nhat
-1,Hạt cà phê Robusta Buôn Ma Thuột,kg,Baseline_MA7,BASELINE,0.7138,0.8218,17.87,0.6841,0.8533,14.19,14.52,0.0155,11.0,22.96,0.0,0
-1,Hạt cà phê Robusta Buôn Ma Thuột,kg,Seasonal_Naive_7D,BASELINE,0.2179,0.2757,5.35,0.3049,0.3784,6.51,6.7,0.8065,6.66,6.08,54.12,0
-1,Hạt cà phê Robusta Buôn Ma Thuột,kg,HoltWinters_Seasonal,ML,0.1802,0.2235,4.64,0.2709,0.3371,5.68,5.84,0.8464,5.39,6.48,59.97,0
-1,Hạt cà phê Robusta Buôn Ma Thuột,kg,Fourier_Ridge_ML,ML,0.178,0.222,4.55,0.2252,0.2936,4.81,4.84,0.8835,4.71,5.1,66.1,0
-1,Hạt cà phê Robusta Buôn Ma Thuột,kg,Ensemble_HW_Ridge,ML,0.1764,0.2187,4.51,0.2319,0.2973,4.92,4.98,0.8805,4.76,5.37,65.33,1
-2,Hạt cà phê Arabica Cầu Đất,kg,Baseline_MA7,BASELINE,0.2849,0.3308,15.81,0.3083,0.3818,14.5,14.75,0.0526,11.38,23.06,0.0,0
-2,Hạt cà phê Arabica Cầu Đất,kg,Seasonal_Naive_7D,BASELINE,0.1016,0.1319,5.58,0.1144,0.1507,5.57,5.75,0.8524,5.8,4.96,61.59,0
-2,Hạt cà phê Arabica Cầu Đất,kg,HoltWinters_Seasonal,ML,0.0693,0.0966,3.89,0.0979,0.1296,4.73,4.87,0.8908,4.78,4.59,67.38,0
-2,Hạt cà phê Arabica Cầu Đất,kg,Fourier_Ridge_ML,ML,0.0707,0.0959,3.98,0.1056,0.1275,5.14,5.16,0.8943,5.16,5.09,64.55,0
-2,Hạt cà phê Arabica Cầu Đất,kg,Ensemble_HW_Ridge,ML,0.0681,0.0953,3.83,0.0992,0.1257,4.81,4.91,0.8972,4.83,4.75,66.83,1
-3,Sữa tươi tiệt trùng Barista 1L,hộp,Baseline_MA7,BASELINE,3.5852,4.1284,16.35,3.8252,4.6991,14.74,15.01,0.0507,11.69,23.11,0.0,0
-3,Sữa tươi tiệt trùng Barista 1L,hộp,Seasonal_Naive_7D,BASELINE,1.0987,1.4119,5.05,1.4598,1.947,5.66,5.87,0.837,5.76,5.37,61.6,0
-3,Sữa tươi tiệt trùng Barista 1L,hộp,HoltWinters_Seasonal,ML,0.7523,1.064,3.44,1.223,1.6196,4.75,4.9,0.8872,4.78,4.67,67.77,0
-3,Sữa tươi tiệt trùng Barista 1L,hộp,Fourier_Ridge_ML,ML,0.7786,1.0393,3.61,1.2777,1.5127,5.06,5.07,0.9016,5.05,5.08,65.67,0
-3,Sữa tươi tiệt trùng Barista 1L,hộp,Ensemble_HW_Ridge,ML,0.7409,1.0407,3.4,1.2091,1.5664,4.71,4.83,0.8945,4.72,4.68,68.05,1
-4,Sữa đặc Phương Nam 1.284kg,lon,Baseline_MA7,BASELINE,1.1399,1.2934,17.47,1.1862,1.4643,15.01,15.34,0.0228,11.79,23.86,0.0,0
-4,Sữa đặc Phương Nam 1.284kg,lon,Seasonal_Naive_7D,BASELINE,0.3719,0.4934,5.59,0.4902,0.6045,6.44,6.63,0.8334,6.92,5.13,57.1,0
-4,Sữa đặc Phương Nam 1.284kg,lon,HoltWinters_Seasonal,ML,0.2551,0.3499,3.95,0.4063,0.5506,5.08,5.24,0.8618,4.57,6.46,66.16,0
-4,Sữa đặc Phương Nam 1.284kg,lon,Fourier_Ridge_ML,ML,0.2738,0.3616,4.21,0.3763,0.4928,4.93,4.95,0.8893,4.97,4.83,67.16,0
-4,Sữa đặc Phương Nam 1.284kg,lon,Ensemble_HW_Ridge,ML,0.2523,0.3463,3.91,0.3898,0.5301,4.88,5.01,0.8719,4.43,6.12,67.49,1
-5,Sữa tươi thanh trùng Đà Lạt Milk 950ml,chai,Baseline_MA7,BASELINE,1.6138,1.8373,17.08,1.7384,2.1508,15.15,15.44,0.0188,11.96,23.92,0.0,0
-5,Sữa tươi thanh trùng Đà Lạt Milk 950ml,chai,Seasonal_Naive_7D,BASELINE,0.5356,0.6779,5.84,0.82,0.9973,7.37,7.55,0.789,7.99,5.65,51.35,0
-5,Sữa tươi thanh trùng Đà Lạt Milk 950ml,chai,HoltWinters_Seasonal,ML,0.3632,0.4906,3.84,0.7152,0.8674,6.29,6.44,0.8404,6.17,6.62,58.48,1
-5,Sữa tươi thanh trùng Đà Lạt Milk 950ml,chai,Fourier_Ridge_ML,ML,0.3937,0.5153,4.26,0.6411,0.8107,5.78,5.76,0.8606,5.94,5.35,61.85,0
-5,Sữa tươi thanh trùng Đà Lạt Milk 950ml,chai,Ensemble_HW_Ridge,ML,0.3635,0.4889,3.86,0.6943,0.8438,6.12,6.23,0.849,6.03,6.37,59.6,0
-6,Siro Đào Monin 700ml,chai,Baseline_MA7,BASELINE,0.4147,0.4844,17.17,0.3639,0.4913,12.81,12.98,-0.0135,10.34,19.62,0.0,0
-6,Siro Đào Monin 700ml,chai,Seasonal_Naive_7D,BASELINE,0.2809,0.4097,11.9,0.2924,0.3643,10.38,10.67,0.4427,9.47,12.87,18.97,0
-6,Siro Đào Monin 700ml,chai,HoltWinters_Seasonal,ML,0.2051,0.2958,8.23,0.2293,0.2854,8.23,8.42,0.658,8.1,8.61,35.75,0
-6,Siro Đào Monin 700ml,chai,Fourier_Ridge_ML,ML,0.1912,0.2999,7.64,0.2,0.2513,7.26,7.22,0.7349,6.89,8.26,43.33,1
-6,Siro Đào Monin 700ml,chai,Ensemble_HW_Ridge,ML,0.1939,0.2973,7.76,0.2043,0.255,7.4,7.4,0.727,7.09,8.26,42.23,0
-7,Siro Dâu Torani 750ml,chai,Baseline_MA7,BASELINE,0.281,0.3259,18.79,0.2913,0.3598,16.62,16.78,0.0313,13.78,24.42,0.0,0
-7,Siro Dâu Torani 750ml,chai,Seasonal_Naive_7D,BASELINE,0.1342,0.1597,9.1,0.144,0.1799,8.31,8.53,0.7579,8.43,7.98,50.0,0
-7,Siro Dâu Torani 750ml,chai,HoltWinters_Seasonal,ML,0.1107,0.1276,7.38,0.1305,0.1645,7.36,7.62,0.7976,7.41,7.22,55.72,0
-7,Siro Dâu Torani 750ml,chai,Fourier_Ridge_ML,ML,0.1097,0.1321,7.5,0.1206,0.1514,6.94,7.01,0.8284,6.89,7.05,58.24,0
-7,Siro Dâu Torani 750ml,chai,Ensemble_HW_Ridge,ML,0.1102,0.1267,7.38,0.1273,0.1604,7.2,7.42,0.8074,7.23,7.13,56.68,1
-8,Xốt Socola Hershey 1.36kg,chai,Baseline_MA7,BASELINE,0.1888,0.2191,16.61,0.1825,0.2243,13.74,13.97,0.0519,11.0,21.3,0.0,0
-8,Xốt Socola Hershey 1.36kg,chai,Seasonal_Naive_7D,BASELINE,0.0652,0.084,5.68,0.089,0.1063,6.71,6.85,0.787,6.27,7.93,51.16,0
-8,Xốt Socola Hershey 1.36kg,chai,HoltWinters_Seasonal,ML,0.0488,0.0658,4.22,0.071,0.0895,5.38,5.52,0.8491,5.11,6.14,60.84,1
-8,Xốt Socola Hershey 1.36kg,chai,Fourier_Ridge_ML,ML,0.0519,0.0643,4.59,0.0672,0.0817,5.13,5.14,0.8741,4.76,6.16,62.66,0
-8,Xốt Socola Hershey 1.36kg,chai,Ensemble_HW_Ridge,ML,0.0489,0.0648,4.25,0.0695,0.087,5.27,5.38,0.8575,4.97,6.12,61.64,0
-9,Bột Cacao Nguyên Chất Đắk Lắk,kg,Baseline_MA7,BASELINE,0.1293,0.1495,17.5,0.1392,0.1674,16.08,16.08,-0.0039,14.02,21.72,0.0,0
-9,Bột Cacao Nguyên Chất Đắk Lắk,kg,Seasonal_Naive_7D,BASELINE,0.0676,0.0839,9.14,0.074,0.0937,8.63,8.81,0.6855,9.12,7.3,46.33,0
-9,Bột Cacao Nguyên Chất Đắk Lắk,kg,HoltWinters_Seasonal,ML,0.0495,0.0615,6.64,0.0701,0.0808,8.25,8.3,0.7659,8.34,8.01,48.69,0
-9,Bột Cacao Nguyên Chất Đắk Lắk,kg,Fourier_Ridge_ML,ML,0.0466,0.0574,6.28,0.064,0.0754,7.76,7.59,0.7964,7.97,7.19,51.74,0
-9,Bột Cacao Nguyên Chất Đắk Lắk,kg,Ensemble_HW_Ridge,ML,0.0465,0.0575,6.26,0.0645,0.0757,7.77,7.64,0.7949,7.94,7.3,51.68,1
-10,Bột Matcha Uji Nhật Bản,kg,Baseline_MA7,BASELINE,0.118,0.1402,17.06,0.1246,0.1537,14.93,15.25,0.0305,12.14,22.6,0.0,0
-10,Bột Matcha Uji Nhật Bản,kg,Seasonal_Naive_7D,BASELINE,0.0509,0.0632,7.45,0.0655,0.0852,7.93,8.24,0.7025,8.36,6.75,46.89,0
-10,Bột Matcha Uji Nhật Bản,kg,HoltWinters_Seasonal,ML,0.0382,0.0484,5.55,0.052,0.0712,6.04,6.31,0.7917,5.8,6.69,59.54,0
-10,Bột Matcha Uji Nhật Bản,kg,Fourier_Ridge_ML,ML,0.0379,0.0479,5.72,0.0524,0.067,6.29,6.38,0.8158,6.08,6.86,57.87,0
-10,Bột Matcha Uji Nhật Bản,kg,Ensemble_HW_Ridge,ML,0.0375,0.0475,5.51,0.0505,0.0695,5.88,6.11,0.8019,5.61,6.6,60.62,1
-11,Bột Frappe Base tạo sánh,kg,Baseline_MA7,BASELINE,0.166,0.1977,16.02,0.1628,0.2095,13.36,13.62,0.0177,10.45,21.35,0.0,0
-11,Bột Frappe Base tạo sánh,kg,Seasonal_Naive_7D,BASELINE,0.0693,0.0857,6.67,0.093,0.1153,7.73,7.94,0.7023,7.26,9.03,42.14,0
-11,Bột Frappe Base tạo sánh,kg,HoltWinters_Seasonal,ML,0.0564,0.0709,5.45,0.077,0.0958,6.34,6.53,0.7946,6.15,6.87,52.54,0
-11,Bột Frappe Base tạo sánh,kg,Fourier_Ridge_ML,ML,0.0559,0.0712,5.47,0.0713,0.0909,5.98,5.99,0.815,5.65,6.89,55.24,0
-11,Bột Frappe Base tạo sánh,kg,Ensemble_HW_Ridge,ML,0.0554,0.07,5.38,0.0743,0.0925,6.14,6.27,0.8083,5.88,6.88,54.04,1
-12,Trà Đen Phúc Long Đặc Biệt,kg,Baseline_MA7,BASELINE,0.1555,0.1816,17.17,0.1365,0.1842,12.81,12.98,-0.0135,10.34,19.62,0.0,0
-12,Trà Đen Phúc Long Đặc Biệt,kg,Seasonal_Naive_7D,BASELINE,0.1053,0.1537,11.9,0.1097,0.1366,10.38,10.67,0.4427,9.47,12.87,18.97,0
-12,Trà Đen Phúc Long Đặc Biệt,kg,HoltWinters_Seasonal,ML,0.0769,0.1109,8.23,0.086,0.107,8.23,8.42,0.658,8.1,8.61,35.75,0
-12,Trà Đen Phúc Long Đặc Biệt,kg,Fourier_Ridge_ML,ML,0.0717,0.1125,7.64,0.075,0.0942,7.26,7.22,0.7349,6.89,8.26,43.33,1
-12,Trà Đen Phúc Long Đặc Biệt,kg,Ensemble_HW_Ridge,ML,0.0727,0.1115,7.76,0.0766,0.0956,7.4,7.4,0.727,7.09,8.26,42.23,0
-13,Trà Ô Long Kim Tuyên Bảo Lộc,kg,Baseline_MA7,BASELINE,0.2437,0.279,17.17,0.2679,0.3281,15.63,15.93,0.034,12.46,24.34,0.0,0
-13,Trà Ô Long Kim Tuyên Bảo Lộc,kg,Seasonal_Naive_7D,BASELINE,0.1149,0.1417,7.85,0.1293,0.163,7.71,7.93,0.7616,7.85,7.33,50.67,0
-13,Trà Ô Long Kim Tuyên Bảo Lộc,kg,HoltWinters_Seasonal,ML,0.0717,0.0934,4.91,0.1083,0.1314,6.39,6.55,0.8451,6.14,7.08,59.12,1
-13,Trà Ô Long Kim Tuyên Bảo Lộc,kg,Fourier_Ridge_ML,ML,0.0801,0.0989,5.49,0.0933,0.1244,5.57,5.59,0.8611,5.45,5.91,64.36,0
-13,Trà Ô Long Kim Tuyên Bảo Lộc,kg,Ensemble_HW_Ridge,ML,0.0729,0.0937,4.99,0.1035,0.1285,6.1,6.23,0.8519,5.84,6.83,60.97,0
-14,Ly nhựa PET Takeaway 500ml,cái,Baseline_MA7,BASELINE,85.3651,97.0299,16.68,86.0254,106.2526,14.07,14.39,0.0375,10.81,23.02,0.0,0
-14,Ly nhựa PET Takeaway 500ml,cái,Seasonal_Naive_7D,BASELINE,21.8222,27.7601,4.32,27.4444,37.8925,4.63,4.8,0.8776,5.05,3.45,67.09,0
-14,Ly nhựa PET Takeaway 500ml,cái,HoltWinters_Seasonal,ML,13.7671,20.0511,2.69,24.8759,33.87,4.1,4.24,0.9022,4.02,4.31,70.86,0
-14,Ly nhựa PET Takeaway 500ml,cái,Fourier_Ridge_ML,ML,15.7375,21.3008,3.11,22.7624,29.8171,3.89,3.92,0.9242,4.13,3.21,72.35,0
-14,Ly nhựa PET Takeaway 500ml,cái,Ensemble_HW_Ridge,ML,13.6365,19.746,2.67,23.2531,32.2317,3.82,3.94,0.9114,3.73,4.06,72.85,1
-15,Ống hút giấy sinh học bọc màng,cái,Baseline_MA7,BASELINE,85.3651,97.0299,16.68,86.0254,106.2526,14.07,14.39,0.0375,10.81,23.02,0.0,0
-15,Ống hút giấy sinh học bọc màng,cái,Seasonal_Naive_7D,BASELINE,21.8222,27.7601,4.32,27.4444,37.8925,4.63,4.8,0.8776,5.05,3.45,67.09,0
-15,Ống hút giấy sinh học bọc màng,cái,HoltWinters_Seasonal,ML,13.7671,20.0511,2.69,24.8759,33.87,4.1,4.24,0.9022,4.02,4.31,70.86,0
-15,Ống hút giấy sinh học bọc màng,cái,Fourier_Ridge_ML,ML,15.7375,21.3008,3.11,22.7624,29.8171,3.89,3.92,0.9242,4.13,3.21,72.35,0
-15,Ống hút giấy sinh học bọc màng,cái,Ensemble_HW_Ridge,ML,13.6365,19.746,2.67,23.2531,32.2317,3.82,3.94,0.9114,3.73,4.06,72.85,1
+1,Hạt cà phê Robusta Buôn Ma Thuột,kg,Baseline_MA7,BASELINE,0.6491,0.7507,15.92,0.7669,0.9626,14.67,15.21,0.007,10.7,23.45,0.0,0
+1,Hạt cà phê Robusta Buôn Ma Thuột,kg,Seasonal_Naive_7D,BASELINE,0.2083,0.2755,5.03,0.3639,0.4609,7.27,7.57,0.7723,7.08,7.69,50.44,0
+1,Hạt cà phê Robusta Buôn Ma Thuột,kg,HoltWinters_Seasonal,ML,0.1989,0.2454,4.88,0.294,0.3933,5.98,6.24,0.8342,6.23,5.42,59.24,1
+1,Hạt cà phê Robusta Buôn Ma Thuột,kg,Fourier_Ridge_ML,ML,0.2056,0.2579,5.12,0.2849,0.3715,5.79,5.9,0.8521,5.73,5.91,60.53,0
+1,Hạt cà phê Robusta Buôn Ma Thuột,kg,Ensemble_HW_Ridge,ML,0.1987,0.2443,4.89,0.2871,0.3842,5.83,6.06,0.8418,6.01,5.45,60.26,0
+2,Hạt cà phê Arabica Cầu Đất,kg,Baseline_MA7,BASELINE,0.2882,0.3307,16.06,0.3113,0.3943,13.42,13.96,0.0838,9.44,22.26,0.0,0
+2,Hạt cà phê Arabica Cầu Đất,kg,Seasonal_Naive_7D,BASELINE,0.1074,0.1294,6.11,0.1315,0.1635,5.91,6.1,0.8425,5.99,5.74,55.96,0
+2,Hạt cà phê Arabica Cầu Đất,kg,HoltWinters_Seasonal,ML,0.0844,0.1034,4.68,0.1135,0.1434,5.19,5.36,0.8789,5.53,4.44,61.33,0
+2,Hạt cà phê Arabica Cầu Đất,kg,Fourier_Ridge_ML,ML,0.088,0.1142,4.95,0.0934,0.116,4.28,4.34,0.9208,4.49,3.83,68.11,0
+2,Hạt cà phê Arabica Cầu Đất,kg,Ensemble_HW_Ridge,ML,0.0825,0.102,4.6,0.1067,0.1356,4.86,5.01,0.8917,5.13,4.26,63.79,1
+3,Sữa tươi tiệt trùng Barista 1L,hộp,Baseline_MA7,BASELINE,3.3911,3.9738,15.48,3.723,4.8292,13.13,13.65,0.0846,8.87,22.56,0.0,0
+3,Sữa tươi tiệt trùng Barista 1L,hộp,Seasonal_Naive_7D,BASELINE,1.11,1.3839,5.11,1.5604,1.9037,5.79,5.99,0.8577,5.81,5.76,55.9,0
+3,Sữa tươi tiệt trùng Barista 1L,hộp,HoltWinters_Seasonal,ML,0.8276,1.1189,3.72,1.2162,1.5855,4.65,4.83,0.9013,5.17,3.51,64.58,1
+3,Sữa tươi tiệt trùng Barista 1L,hộp,Fourier_Ridge_ML,ML,0.946,1.232,4.26,1.1498,1.4172,4.38,4.45,0.9212,4.6,3.9,66.64,0
+3,Sữa tươi tiệt trùng Barista 1L,hộp,Ensemble_HW_Ridge,ML,0.8423,1.1198,3.79,1.168,1.5214,4.45,4.6,0.9091,4.83,3.59,66.11,0
+4,Sữa đặc Phương Nam 1.284kg,lon,Baseline_MA7,BASELINE,1.1295,1.3024,16.84,1.1955,1.5243,13.85,14.41,0.0334,9.54,23.38,0.0,0
+4,Sữa đặc Phương Nam 1.284kg,lon,Seasonal_Naive_7D,BASELINE,0.343,0.4434,5.26,0.4896,0.619,6.16,6.42,0.8406,6.55,5.32,55.52,0
+4,Sữa đặc Phương Nam 1.284kg,lon,HoltWinters_Seasonal,ML,0.2781,0.3623,4.14,0.4172,0.5334,5.29,5.51,0.8816,5.76,4.26,61.81,0
+4,Sữa đặc Phương Nam 1.284kg,lon,Fourier_Ridge_ML,ML,0.2945,0.3774,4.5,0.4175,0.5086,5.27,5.35,0.8924,5.42,4.94,61.95,0
+4,Sữa đặc Phương Nam 1.284kg,lon,Ensemble_HW_Ridge,ML,0.2739,0.3581,4.1,0.4093,0.5191,5.17,5.36,0.8879,5.52,4.39,62.67,1
+5,Sữa tươi thanh trùng Đà Lạt Milk 950ml,chai,Baseline_MA7,BASELINE,1.6764,1.9509,17.21,1.8203,2.2599,14.47,15.09,0.0338,10.3,23.7,0.0,0
+5,Sữa tươi thanh trùng Đà Lạt Milk 950ml,chai,Seasonal_Naive_7D,BASELINE,0.6029,0.7417,6.26,0.7971,0.9933,6.75,7.01,0.8133,7.15,5.87,53.35,0
+5,Sữa tươi thanh trùng Đà Lạt Milk 950ml,chai,HoltWinters_Seasonal,ML,0.4356,0.5948,4.33,0.6886,0.85,5.87,6.08,0.8633,6.23,5.08,59.43,0
+5,Sữa tươi thanh trùng Đà Lạt Milk 950ml,chai,Fourier_Ridge_ML,ML,0.4789,0.6467,4.82,0.6782,0.868,5.66,5.78,0.8574,5.58,5.83,60.88,0
+5,Sữa tươi thanh trùng Đà Lạt Milk 950ml,chai,Ensemble_HW_Ridge,ML,0.4345,0.5985,4.32,0.6757,0.8371,5.72,5.91,0.8674,5.95,5.22,60.47,1
+6,Siro Đào Monin 700ml,chai,Baseline_MA7,BASELINE,0.4335,0.5359,17.9,0.496,0.6181,16.54,16.77,0.0,13.41,23.48,0.0,0
+6,Siro Đào Monin 700ml,chai,Seasonal_Naive_7D,BASELINE,0.296,0.4174,12.18,0.2524,0.3441,8.88,9.35,0.6901,10.28,5.8,46.31,0
+6,Siro Đào Monin 700ml,chai,HoltWinters_Seasonal,ML,0.2099,0.2992,8.4,0.2603,0.3144,9.09,9.41,0.7413,10.21,6.6,45.04,0
+6,Siro Đào Monin 700ml,chai,Fourier_Ridge_ML,ML,0.2028,0.2944,8.16,0.237,0.2819,8.55,8.47,0.792,9.85,5.65,48.31,0
+6,Siro Đào Monin 700ml,chai,Ensemble_HW_Ridge,ML,0.1978,0.2918,7.96,0.2428,0.2865,8.66,8.71,0.7852,9.92,5.87,47.64,1
+7,Siro Dâu Torani 750ml,chai,Baseline_MA7,BASELINE,0.2471,0.2999,16.16,0.3119,0.3746,16.2,16.85,0.0582,12.69,23.97,0.0,0
+7,Siro Dâu Torani 750ml,chai,Seasonal_Naive_7D,BASELINE,0.1369,0.1749,8.81,0.1698,0.2167,9.3,9.66,0.6848,9.42,9.05,42.59,0
+7,Siro Dâu Torani 750ml,chai,HoltWinters_Seasonal,ML,0.1163,0.1447,7.64,0.1451,0.1861,7.9,8.25,0.7676,8.32,6.98,51.23,0
+7,Siro Dâu Torani 750ml,chai,Fourier_Ridge_ML,ML,0.1234,0.1492,8.19,0.1396,0.1779,7.42,7.64,0.7875,7.27,7.78,54.2,0
+7,Siro Dâu Torani 750ml,chai,Ensemble_HW_Ridge,ML,0.1157,0.1438,7.62,0.1396,0.1809,7.56,7.88,0.7803,7.91,6.8,53.33,1
+8,Xốt Socola Hershey 1.36kg,chai,Baseline_MA7,BASELINE,0.191,0.2243,16.45,0.2092,0.2602,14.48,14.95,0.0622,10.66,22.93,0.0,0
+8,Xốt Socola Hershey 1.36kg,chai,Seasonal_Naive_7D,BASELINE,0.0572,0.0724,5.02,0.0921,0.1124,6.85,7.1,0.8249,7.58,5.23,52.69,0
+8,Xốt Socola Hershey 1.36kg,chai,HoltWinters_Seasonal,ML,0.0459,0.0596,3.93,0.071,0.0903,5.33,5.44,0.8871,5.69,4.53,63.19,0
+8,Xốt Socola Hershey 1.36kg,chai,Fourier_Ridge_ML,ML,0.0469,0.0603,4.16,0.0646,0.0775,4.81,4.86,0.9168,5.08,4.21,66.78,0
+8,Xốt Socola Hershey 1.36kg,chai,Ensemble_HW_Ridge,ML,0.0449,0.0576,3.9,0.0661,0.083,4.99,5.07,0.9045,5.4,4.06,65.54,1
+9,Bột Cacao Nguyên Chất Đắk Lắk,kg,Baseline_MA7,BASELINE,0.1221,0.1519,16.03,0.1354,0.1739,14.13,14.52,-0.0058,10.55,22.05,0.0,0
+9,Bột Cacao Nguyên Chất Đắk Lắk,kg,Seasonal_Naive_7D,BASELINE,0.0577,0.0759,7.4,0.0712,0.0909,7.72,7.92,0.7251,7.66,7.83,45.36,0
+9,Bột Cacao Nguyên Chất Đắk Lắk,kg,HoltWinters_Seasonal,ML,0.0418,0.0542,5.41,0.0616,0.0729,6.81,6.95,0.8231,7.0,6.39,51.8,0
+9,Bột Cacao Nguyên Chất Đắk Lắk,kg,Fourier_Ridge_ML,ML,0.0413,0.0525,5.38,0.0536,0.0664,5.95,5.97,0.8532,6.13,5.57,57.89,0
+9,Bột Cacao Nguyên Chất Đắk Lắk,kg,Ensemble_HW_Ridge,ML,0.0409,0.0528,5.3,0.0567,0.0684,6.28,6.35,0.8444,6.42,5.96,55.56,1
+10,Bột Matcha Uji Nhật Bản,kg,Baseline_MA7,BASELINE,0.1149,0.1365,16.52,0.1433,0.1778,15.84,16.45,0.0369,12.06,24.21,0.0,0
+10,Bột Matcha Uji Nhật Bản,kg,Seasonal_Naive_7D,BASELINE,0.0591,0.0751,8.64,0.0767,0.0979,8.67,9.0,0.7083,8.05,10.03,45.27,0
+10,Bột Matcha Uji Nhật Bản,kg,HoltWinters_Seasonal,ML,0.0468,0.0604,6.65,0.0594,0.0768,6.74,7.04,0.8204,6.93,6.34,57.45,0
+10,Bột Matcha Uji Nhật Bản,kg,Fourier_Ridge_ML,ML,0.0494,0.0617,7.02,0.0667,0.086,7.44,7.64,0.7744,6.89,8.65,53.03,0
+10,Bột Matcha Uji Nhật Bản,kg,Ensemble_HW_Ridge,ML,0.0467,0.0602,6.62,0.0602,0.0777,6.8,7.07,0.8162,6.86,6.66,57.07,1
+11,Bột Frappe Base tạo sánh,kg,Baseline_MA7,BASELINE,0.1752,0.2102,16.87,0.2152,0.2636,16.21,16.78,0.0201,12.62,24.17,0.0,0
+11,Bột Frappe Base tạo sánh,kg,Seasonal_Naive_7D,BASELINE,0.0872,0.1001,8.61,0.1089,0.1435,8.58,8.95,0.7095,9.19,7.22,47.07,0
+11,Bột Frappe Base tạo sánh,kg,HoltWinters_Seasonal,ML,0.0676,0.0853,6.58,0.0841,0.1131,6.57,6.87,0.8195,6.84,5.97,59.47,0
+11,Bột Frappe Base tạo sánh,kg,Fourier_Ridge_ML,ML,0.0688,0.0865,6.82,0.0777,0.1068,6.04,6.17,0.8392,6.13,5.85,62.74,0
+11,Bột Frappe Base tạo sánh,kg,Ensemble_HW_Ridge,ML,0.0664,0.0842,6.53,0.0793,0.1092,6.16,6.4,0.8318,6.32,5.81,62.0,1
+12,Trà Đen Phúc Long Đặc Biệt,kg,Baseline_MA7,BASELINE,0.1626,0.201,17.9,0.186,0.2318,16.54,16.77,0.0,13.41,23.48,0.0,0
+12,Trà Đen Phúc Long Đặc Biệt,kg,Seasonal_Naive_7D,BASELINE,0.111,0.1565,12.18,0.0947,0.129,8.88,9.35,0.6901,10.28,5.8,46.31,0
+12,Trà Đen Phúc Long Đặc Biệt,kg,HoltWinters_Seasonal,ML,0.0787,0.1122,8.4,0.0976,0.1179,9.09,9.41,0.7413,10.21,6.6,45.04,0
+12,Trà Đen Phúc Long Đặc Biệt,kg,Fourier_Ridge_ML,ML,0.076,0.1104,8.16,0.0889,0.1057,8.55,8.47,0.792,9.85,5.65,48.31,0
+12,Trà Đen Phúc Long Đặc Biệt,kg,Ensemble_HW_Ridge,ML,0.0742,0.1094,7.96,0.0911,0.1074,8.66,8.71,0.7852,9.92,5.87,47.64,1
+13,Trà Ô Long Kim Tuyên Bảo Lộc,kg,Baseline_MA7,BASELINE,0.2679,0.311,18.26,0.2771,0.3418,14.82,15.42,0.0674,10.76,23.8,0.0,0
+13,Trà Ô Long Kim Tuyên Bảo Lộc,kg,Seasonal_Naive_7D,BASELINE,0.1071,0.1296,7.63,0.1302,0.1617,7.61,7.91,0.7913,8.27,6.15,48.65,0
+13,Trà Ô Long Kim Tuyên Bảo Lộc,kg,HoltWinters_Seasonal,ML,0.0801,0.0996,5.51,0.109,0.1333,6.41,6.68,0.8582,7.32,4.4,56.75,1
+13,Trà Ô Long Kim Tuyên Bảo Lộc,kg,Fourier_Ridge_ML,ML,0.0889,0.1056,6.29,0.1046,0.1253,5.99,6.11,0.8746,6.14,5.67,59.58,0
+13,Trà Ô Long Kim Tuyên Bảo Lộc,kg,Ensemble_HW_Ridge,ML,0.081,0.0998,5.62,0.1076,0.1302,6.3,6.53,0.8647,7.08,4.59,57.49,0
+14,Ly nhựa PET Takeaway 500ml,cái,Baseline_MA7,BASELINE,82.9206,96.3343,15.98,93.4857,117.4663,14.04,14.6,0.0469,9.78,23.46,0.0,0
+14,Ly nhựa PET Takeaway 500ml,cái,Seasonal_Naive_7D,BASELINE,23.7333,29.7314,4.53,29.8444,41.8609,4.8,5.04,0.879,5.09,4.16,65.81,0
+14,Ly nhựa PET Takeaway 500ml,cái,HoltWinters_Seasonal,ML,16.7158,23.9993,3.15,23.0508,35.5145,3.84,4.0,0.9129,4.29,2.85,72.65,1
+14,Ly nhựa PET Takeaway 500ml,cái,Fourier_Ridge_ML,ML,20.6006,27.7773,3.97,30.977,39.2702,4.98,5.09,0.8935,5.04,4.83,64.53,0
+14,Ly nhựa PET Takeaway 500ml,cái,Ensemble_HW_Ridge,ML,17.0175,24.3765,3.21,22.5841,34.642,3.74,3.89,0.9171,4.13,2.88,73.36,0
+15,Ống hút giấy sinh học bọc màng,cái,Baseline_MA7,BASELINE,82.9206,96.3343,15.98,93.4857,117.4663,14.04,14.6,0.0469,9.78,23.46,0.0,0
+15,Ống hút giấy sinh học bọc màng,cái,Seasonal_Naive_7D,BASELINE,23.7333,29.7314,4.53,29.8444,41.8609,4.8,5.04,0.879,5.09,4.16,65.81,0
+15,Ống hút giấy sinh học bọc màng,cái,HoltWinters_Seasonal,ML,16.7158,23.9993,3.15,23.0508,35.5145,3.84,4.0,0.9129,4.29,2.85,72.65,1
+15,Ống hút giấy sinh học bọc màng,cái,Fourier_Ridge_ML,ML,20.6006,27.7773,3.97,30.977,39.2702,4.98,5.09,0.8935,5.04,4.83,64.53,0
+15,Ống hút giấy sinh học bọc màng,cái,Ensemble_HW_Ridge,ML,17.0175,24.3765,3.21,22.5841,34.642,3.74,3.89,0.9171,4.13,2.88,73.36,0

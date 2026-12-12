@@ -23,6 +23,7 @@ Row = dict[str, typing.Any]
 
 ORDERS_PATH = "/proposals/orders"
 ORDER_STATUS_PATH = "/proposals/orders/{id}"
+ORDER_RECEIVE_PATH = "/proposals/orders/{id}/receive"
 BATCH_PATH = "/inventory/batches"
 
 FORCE_MOCK = os.getenv("ORDERS_FORCE_MOCK", "false").strip().lower() in ("1", "true", "yes", "on")
@@ -36,7 +37,7 @@ ORDER_STATUS = {
     "HUY": ("Đã hủy", "neutral"),
 }
 
-FILTERS = [("ALL", "Tất cả"), ("CHO_GIAO", "Chờ giao"), ("QUA_HAN", "Trễ hẹn"), ("HOAN_THANH", "Đã nhập kho")]
+FILTERS = [("ALL", "Tất cả"), ("CHO_GIAO", "Chờ giao"), ("QUA_HAN", "Trễ hẹn"), ("HOAN_THANH", "Đã nhập kho"), ("HUY", "Đã hủy")]
 
 
 def _f(v: typing.Any) -> float:
@@ -150,6 +151,7 @@ def enrich_order(order: Row, proposals: list[Row], received: set[int], now: date
         "proposal_code": proposal_code or "—",
         "supplier_id": int(_f(order.get("ma_nha_cung_cap"))),
         "supplier": str(order.get("ten_nha_cung_cap") or f"NCC #{int(_f(order.get('ma_nha_cung_cap')))}"),
+        "supplier_phone": str(order.get("sdt_nha_cung_cap") or ""),
         "created": created.strftime("%d/%m/%Y") if created else "—",
         "created_raw": str(order.get("ngay_tao") or ""),
         "due": due.strftime("%d/%m/%Y") if due else "—",
@@ -159,10 +161,47 @@ def enrich_order(order: Row, proposals: list[Row], received: set[int], now: date
         "status_label": label,
         "tone": tone,
         "can_receive": key in ("DA_GUI_NCC", "DANG_GIAO", "QUA_HAN"),
+        "can_mark_shipping": key == "DA_GUI_NCC",
+        "can_cancel": key in ("DA_GUI_NCC", "DANG_GIAO", "QUA_HAN"),
         "n_lines": len(lines),
         "items": (", ".join(names[:2]) + (f" +{len(names) - 2}" if len(names) > 2 else "")) or "—",
         "lines": lines,
     }
+
+
+def build_order_message(order: Row, store_name: str = "Quán cà phê", store_phone: str = "", store_address: str = "") -> str:
+    """Tạo tin nhắn đặt hàng tiếng Việt rõ ràng để chủ quán sao chép gửi Zalo / SMS cho NCC."""
+    header = f"ĐƠN ĐẶT HÀNG {order.get('code', '')} — {store_name}"
+    contact_parts = [p for p in [store_address, f"SĐT: {store_phone}" if store_phone else ""] if p]
+    lines_txt = [
+        f"- {l.get('ten', '')}: {l.get('qty_fmt', '')} (Đơn giá: {l.get('price_fmt', '')})"
+        for l in (order.get("lines") or [])
+    ]
+    body = [
+        header,
+        f"Kính gửi: {order.get('supplier', '')}",
+        *(["Địa chỉ nhận: " + " · ".join(contact_parts)] if contact_parts else []),
+        f"Dự kiến giao: {order.get('due', '—')}",
+        "Chi tiết đặt hàng:",
+        *(lines_txt or ["- (Xem chi tiết theo phiếu đính kèm)"]),
+        f"Tổng dự kiến: {order.get('total_fmt', '')}",
+        "Nhờ anh/chị xác nhận đơn giúp quán nhé. Cảm ơn nhiều!",
+    ]
+    return "\n".join(body)
+
+
+def _parse_receive_number(raw: typing.Any) -> float:
+    """Chuyển chuỗi số lượng nhận hàng: '9,5' -> 9.5, '9.5' -> 9.5, '1.000' -> 1000.0."""
+    s = str(raw or "").strip().replace(" ", "")
+    if "." in s and "," in s:
+        s = s.replace(".", "").replace(",", ".") if s.rfind(",") > s.rfind(".") else s.replace(",", "")
+    elif "," in s:
+        s = s.replace(",", ".")
+    elif "." in s:
+        parts = s.split(".")
+        if len(parts) > 2 or (len(parts) == 2 and len(parts[1]) == 3 and parts[0].isdigit() and int(parts[0]) >= 1):
+            s = s.replace(".", "")
+    return float(s)
 
 
 def matches_filter(row: Row, flt: str) -> bool:
@@ -173,15 +212,22 @@ def matches_filter(row: Row, flt: str) -> bool:
     return row["status"] == flt
 
 
-def receive_payloads(order_id: int, lines: list[Row], qty_inputs: dict[str, str], expiry_inputs: dict[str, str]) -> tuple[list[Row], list[str]]:
-    """Tạo body POST /inventory/batches cho từng dòng nhận hàng. Trả về (payloads, lỗi)."""
+def receive_payloads(
+    order_id: int,
+    lines: list[Row],
+    qty_inputs: dict[str, str],
+    expiry_inputs: dict[str, str],
+    check_expired: bool = False,
+) -> tuple[list[Row], list[str]]:
+    """Tạo body nhận hàng cho từng dòng. Trả về (payloads, lỗi)."""
     payloads: list[Row] = []
     errors: list[str] = []
+    today_iso = date.today().isoformat()
     for l in lines:
         key = str(l["ing_id"])
-        raw = str(qty_inputs.get(key, _num(l["qty"]))).strip().replace(",", ".")
+        raw = qty_inputs.get(key, _num(l["qty"]))
         try:
-            qty = float(raw)
+            qty = _parse_receive_number(raw)
         except ValueError:
             errors.append(f"Số lượng nhận của {l['ten']} không hợp lệ.")
             continue
@@ -196,6 +242,9 @@ def receive_payloads(order_id: int, lines: list[Row], qty_inputs: dict[str, str]
                 date.fromisoformat(exp)
             except ValueError:
                 errors.append(f"Hạn sử dụng của {l['ten']} phải có dạng YYYY-MM-DD.")
+                continue
+            if check_expired and exp < today_iso:
+                errors.append(f"Hạn sử dụng của {l['ten']} ({exp}) đã quá hạn. Kiểm tra lại bao bì trước khi nhập kho.")
                 continue
         payloads.append({
             "ma_nguyen_lieu": l["ing_id"],

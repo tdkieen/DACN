@@ -140,3 +140,112 @@ def test_glossary_covers_required_terms_with_examples():
         assert desc.strip(), f"Thiếu câu giải thích cho {key}"
         assert "Ví dụ:" in desc, f"Giải thích cho {key} cần kèm ví dụ cụ thể"
 
+
+# ---------- Phần 2: Trạng thái nguyên liệu kho ----------
+
+def test_ingredient_status_key_handles_inactive_and_zero_rop():
+    from frontend.state import enrich_ingredient, ingredient_status_key
+
+    # Nguyên liệu đã ngừng dùng luôn mang trạng thái NGUNG_DUNG
+    inactive = {
+        "ma_nguyen_lieu": 9,
+        "ten_nguyen_lieu": "Siro cũ",
+        "don_vi_tinh": "chai",
+        "ton_kho_hien_tai": 0,
+        "muc_ton_an_toan": 5,
+        "diem_dat_hang_lai_rop": 8,
+        "tinh_trang": "NGUY_CO_THIEU",
+        "trang_thai": False,
+    }
+    assert ingredient_status_key(inactive) == "NGUNG_DUNG"
+    enriched = enrich_ingredient(inactive)
+    assert enriched["active"] is False
+    assert enriched["status_label"] == "Ngừng dùng"
+
+    # Nguyên liệu mới có rop == 0, tồn > 0 không bị báo nhầm "Chạm ngưỡng"
+    fresh = {
+        "ma_nguyen_lieu": 16,
+        "ten_nguyen_lieu": "Sữa hạt mới",
+        "don_vi_tinh": "hộp",
+        "ton_kho_hien_tai": 10,
+        "muc_ton_an_toan": 0,
+        "diem_dat_hang_lai_rop": 0,
+        "tinh_trang": "AN_TOAN",
+        "trang_thai": True,
+    }
+    assert ingredient_status_key(fresh) == "AN_TOAN"
+
+
+# ---------- Phần 3: Định mức BOM, quy đổi g/ml & bộ tách câu bán hàng ----------
+
+def test_part3_bom_precision_unit_parser_and_sales_parser_da():
+    from frontend import sales_parser as sp
+    from frontend.state_setup import bom_equiv_hint, fmt_bom_num, parse_bom_qty
+
+    # Giữ đủ độ chính xác cho định lượng nhỏ (tránh 0.003 -> '0' và 0.025 -> '0.03')
+    assert fmt_bom_num(0.003) == "0.003"
+    assert fmt_bom_num(0.025) == "0.025"
+    assert fmt_bom_num(0.018) == "0.018"
+    assert fmt_bom_num(1.0) == "1"
+
+    # Nhập nhanh theo g / ml tự quy đổi sang đơn vị kho
+    assert parse_bom_qty("25g", "kg") == 0.025
+    assert parse_bom_qty("3 g", "kg") == 0.003
+    assert parse_bom_qty("180ml", "lít") == 0.18
+    assert parse_bom_qty("180 ml", "hộp") == 0.18
+    assert parse_bom_qty("0,018", "kg") == 0.018
+    assert parse_bom_qty("25g", "cái") is None
+
+    # Gợi ý quy đổi trực quan
+    assert bom_equiv_hint(0.025, "kg") == "= 25 g"
+    assert bom_equiv_hint(0.003, "kg") == "= 3 g"
+    assert "180 ml" in bom_equiv_hint(0.18, "hộp")
+
+    # Bộ tách câu dự phòng không cắt mất chữ 'đá' ở cuối 'cà phê sữa đá'
+    menu = [
+        {"ma_mon": 2, "ten_mon": "Cà phê Sữa Đá Sài Gòn"},
+        {"ma_mon": 4, "ten_mon": "Cà phê Sữa Tươi Pha Máy"},
+    ]
+    parsed = sp.parse_sales_text("ca sáng bán 15 cà phê sữa đá", menu)
+    assert len(parsed["items"]) == 1
+    assert parsed["items"][0]["ma_mon"] == 2
+    assert parsed["items"][0]["so_ly"] == 15.0
+    assert parsed["items"][0]["ca"] == "SANG"
+
+
+# ---------- Phần 4 & 5: Parse số lượng, nhận hàng & tin nhắn đặt hàng ----------
+
+def test_part4_and_part5_qty_parsing_order_message_and_expiry_guard():
+    from frontend.state import parse_decimal_qty
+
+    assert parse_decimal_qty("2.5") == 2.5
+    assert parse_decimal_qty("2,5") == 2.5
+    assert parse_decimal_qty("1.250") == 1250.0
+    assert parse_decimal_qty("1.250,5") == 1250.5
+
+    # Nhận hàng 1.000 cái không bị biến thành 1 cái; chặn HSD quá hạn khi check_expired=True
+    lines = [{"ing_id": 14, "ten": "Ly nhựa PET", "unit": "cái", "qty": 1000, "qty_fmt": "1.000 cái", "price": 950, "price_fmt": "950 ₫"}]
+    payloads, errors = od.receive_payloads(5, lines, {"14": "1.000"}, {"14": "2027-06-01"}, check_expired=True)
+    assert errors == []
+    assert payloads[0]["so_luong_nhap"] == 1000.0
+
+    _, exp_errors = od.receive_payloads(5, lines, {"14": "500"}, {"14": "2020-01-01"}, check_expired=True)
+    assert exp_errors and "quá hạn" in exp_errors[0]
+
+    # Tin nhắn đặt hàng Zalo/SMS
+    order = {
+        "code": "DMH-0005",
+        "supplier": "NCC Bao bì ABC",
+        "due": "15/12/2026",
+        "total_fmt": "950.000 ₫",
+        "lines": lines,
+    }
+    msg = od.build_order_message(order, store_name="Cà phê Mộc", store_phone="0909123456")
+    assert "DMH-0005" in msg
+    assert "Cà phê Mộc" in msg
+    assert "Ly nhựa PET" in msg
+    assert "0909123456" in msg
+
+
+
+

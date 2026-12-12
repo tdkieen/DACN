@@ -2,6 +2,7 @@ from typing import Optional
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -39,7 +40,8 @@ def get_current_user(
     if credentials is not None:
         payload = decode_access_token(credentials.credentials)
         if payload and payload.get("sub"):
-            user = db.query(User).filter(User.email == payload["sub"]).first()
+            sub_norm = str(payload["sub"]).strip().lower()
+            user = db.query(User).filter(func.lower(User.email) == sub_norm).first()
             if user is not None and user.trang_thai:
                 return user
             if settings.AUTH_ENABLED:

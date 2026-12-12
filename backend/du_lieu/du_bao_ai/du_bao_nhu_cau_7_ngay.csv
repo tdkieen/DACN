@@ -1,106 +1,106 @@
 ma_nguyen_lieu,ten_nguyen_lieu,don_vi_tinh,ngay_du_bao,nhan_thu,la_cuoi_tuan,so_luong_du_bao,can_duoi_95,can_tren_95,do_tin_cay,phuong_phap
-1,Hạt cà phê Robusta Buôn Ma Thuột,kg,2026-12-05,T7,1,5.95,5.37,6.53,0.951,Ensemble_HW_Ridge
-1,Hạt cà phê Robusta Buôn Ma Thuột,kg,2026-12-06,CN,1,6.16,5.57,6.75,0.947,Ensemble_HW_Ridge
-1,Hạt cà phê Robusta Buôn Ma Thuột,kg,2026-12-07,T2,0,4.07,3.46,4.68,0.943,Ensemble_HW_Ridge
-1,Hạt cà phê Robusta Buôn Ma Thuột,kg,2026-12-08,T3,0,4.34,3.72,4.96,0.939,Ensemble_HW_Ridge
-1,Hạt cà phê Robusta Buôn Ma Thuột,kg,2026-12-09,T4,0,4.42,3.79,5.06,0.935,Ensemble_HW_Ridge
-1,Hạt cà phê Robusta Buôn Ma Thuột,kg,2026-12-10,T5,0,4.71,4.07,5.36,0.931,Ensemble_HW_Ridge
-1,Hạt cà phê Robusta Buôn Ma Thuột,kg,2026-12-11,T6,0,5.15,4.49,5.81,0.927,Ensemble_HW_Ridge
-2,Hạt cà phê Arabica Cầu Đất,kg,2026-12-05,T7,1,2.69,2.45,2.92,0.952,Ensemble_HW_Ridge
-2,Hạt cà phê Arabica Cầu Đất,kg,2026-12-06,CN,1,2.86,2.62,3.1,0.948,Ensemble_HW_Ridge
-2,Hạt cà phê Arabica Cầu Đất,kg,2026-12-07,T2,0,1.83,1.58,2.07,0.944,Ensemble_HW_Ridge
-2,Hạt cà phê Arabica Cầu Đất,kg,2026-12-08,T3,0,1.91,1.66,2.17,0.94,Ensemble_HW_Ridge
-2,Hạt cà phê Arabica Cầu Đất,kg,2026-12-09,T4,0,1.96,1.7,2.22,0.936,Ensemble_HW_Ridge
-2,Hạt cà phê Arabica Cầu Đất,kg,2026-12-10,T5,0,2.03,1.76,2.29,0.932,Ensemble_HW_Ridge
-2,Hạt cà phê Arabica Cầu Đất,kg,2026-12-11,T6,0,2.25,1.98,2.52,0.928,Ensemble_HW_Ridge
-3,Sữa tươi tiệt trùng Barista 1L,hộp,2026-12-05,T7,1,33.23,30.33,36.14,0.953,Ensemble_HW_Ridge
-3,Sữa tươi tiệt trùng Barista 1L,hộp,2026-12-06,CN,1,35.43,32.45,38.4,0.949,Ensemble_HW_Ridge
-3,Sữa tươi tiệt trùng Barista 1L,hộp,2026-12-07,T2,0,22.28,19.23,25.32,0.945,Ensemble_HW_Ridge
-3,Sữa tươi tiệt trùng Barista 1L,hộp,2026-12-08,T3,0,23.5,20.39,26.61,0.941,Ensemble_HW_Ridge
-3,Sữa tươi tiệt trùng Barista 1L,hộp,2026-12-09,T4,0,23.9,20.73,27.08,0.937,Ensemble_HW_Ridge
-3,Sữa tươi tiệt trùng Barista 1L,hộp,2026-12-10,T5,0,24.89,21.65,28.13,0.933,Ensemble_HW_Ridge
-3,Sữa tươi tiệt trùng Barista 1L,hộp,2026-12-11,T6,0,27.92,24.61,31.22,0.929,Ensemble_HW_Ridge
-4,Sữa đặc Phương Nam 1.284kg,lon,2026-12-05,T7,1,10.2,9.21,11.18,0.951,Ensemble_HW_Ridge
-4,Sữa đặc Phương Nam 1.284kg,lon,2026-12-06,CN,1,10.54,9.53,11.56,0.947,Ensemble_HW_Ridge
-4,Sữa đặc Phương Nam 1.284kg,lon,2026-12-07,T2,0,6.59,5.55,7.62,0.943,Ensemble_HW_Ridge
-4,Sữa đặc Phương Nam 1.284kg,lon,2026-12-08,T3,0,7.03,5.97,8.08,0.939,Ensemble_HW_Ridge
-4,Sữa đặc Phương Nam 1.284kg,lon,2026-12-09,T4,0,7.2,6.12,8.28,0.935,Ensemble_HW_Ridge
-4,Sữa đặc Phương Nam 1.284kg,lon,2026-12-10,T5,0,7.71,6.6,8.81,0.931,Ensemble_HW_Ridge
-4,Sữa đặc Phương Nam 1.284kg,lon,2026-12-11,T6,0,8.51,7.38,9.63,0.927,Ensemble_HW_Ridge
-5,Sữa tươi thanh trùng Đà Lạt Milk 950ml,chai,2026-12-05,T7,1,15.01,13.43,16.59,0.937,HoltWinters_Seasonal
-5,Sữa tươi thanh trùng Đà Lạt Milk 950ml,chai,2026-12-06,CN,1,15.42,13.8,17.04,0.933,HoltWinters_Seasonal
-5,Sữa tươi thanh trùng Đà Lạt Milk 950ml,chai,2026-12-07,T2,0,9.46,7.8,11.11,0.929,HoltWinters_Seasonal
-5,Sữa tươi thanh trùng Đà Lạt Milk 950ml,chai,2026-12-08,T3,0,10.22,8.52,11.91,0.925,HoltWinters_Seasonal
-5,Sữa tươi thanh trùng Đà Lạt Milk 950ml,chai,2026-12-09,T4,0,10.44,8.71,12.17,0.921,HoltWinters_Seasonal
-5,Sữa tươi thanh trùng Đà Lạt Milk 950ml,chai,2026-12-10,T5,0,11.43,9.66,13.19,0.917,HoltWinters_Seasonal
-5,Sữa tươi thanh trùng Đà Lạt Milk 950ml,chai,2026-12-11,T6,0,12.26,10.46,14.06,0.913,HoltWinters_Seasonal
-6,Siro Đào Monin 700ml,chai,2026-12-05,T7,1,3.66,3.16,4.16,0.927,Fourier_Ridge_ML
-6,Siro Đào Monin 700ml,chai,2026-12-06,CN,1,3.7,3.19,4.21,0.923,Fourier_Ridge_ML
-6,Siro Đào Monin 700ml,chai,2026-12-07,T2,0,2.58,2.06,3.1,0.919,Fourier_Ridge_ML
-6,Siro Đào Monin 700ml,chai,2026-12-08,T3,0,2.66,2.13,3.2,0.915,Fourier_Ridge_ML
-6,Siro Đào Monin 700ml,chai,2026-12-09,T4,0,2.68,2.13,3.22,0.911,Fourier_Ridge_ML
-6,Siro Đào Monin 700ml,chai,2026-12-10,T5,0,2.8,2.24,3.36,0.907,Fourier_Ridge_ML
-6,Siro Đào Monin 700ml,chai,2026-12-11,T6,0,3.14,2.57,3.71,0.903,Fourier_Ridge_ML
-7,Siro Dâu Torani 750ml,chai,2026-12-05,T7,1,2.37,2.08,2.66,0.928,Ensemble_HW_Ridge
-7,Siro Dâu Torani 750ml,chai,2026-12-06,CN,1,2.38,2.08,2.67,0.924,Ensemble_HW_Ridge
-7,Siro Dâu Torani 750ml,chai,2026-12-07,T2,0,1.46,1.15,1.77,0.92,Ensemble_HW_Ridge
-7,Siro Dâu Torani 750ml,chai,2026-12-08,T3,0,1.58,1.27,1.89,0.916,Ensemble_HW_Ridge
-7,Siro Dâu Torani 750ml,chai,2026-12-09,T4,0,1.64,1.32,1.96,0.912,Ensemble_HW_Ridge
-7,Siro Dâu Torani 750ml,chai,2026-12-10,T5,0,1.74,1.42,2.07,0.908,Ensemble_HW_Ridge
-7,Siro Dâu Torani 750ml,chai,2026-12-11,T6,0,1.94,1.61,2.27,0.904,Ensemble_HW_Ridge
-8,Xốt Socola Hershey 1.36kg,chai,2026-12-05,T7,1,1.7,1.53,1.86,0.946,HoltWinters_Seasonal
-8,Xốt Socola Hershey 1.36kg,chai,2026-12-06,CN,1,1.75,1.58,1.92,0.942,HoltWinters_Seasonal
-8,Xốt Socola Hershey 1.36kg,chai,2026-12-07,T2,0,1.13,0.95,1.3,0.938,HoltWinters_Seasonal
-8,Xốt Socola Hershey 1.36kg,chai,2026-12-08,T3,0,1.18,1.0,1.36,0.934,HoltWinters_Seasonal
-8,Xốt Socola Hershey 1.36kg,chai,2026-12-09,T4,0,1.22,1.04,1.4,0.93,HoltWinters_Seasonal
-8,Xốt Socola Hershey 1.36kg,chai,2026-12-10,T5,0,1.28,1.09,1.46,0.926,HoltWinters_Seasonal
-8,Xốt Socola Hershey 1.36kg,chai,2026-12-11,T6,0,1.42,1.23,1.61,0.922,HoltWinters_Seasonal
-9,Bột Cacao Nguyên Chất Đắk Lắk,kg,2026-12-05,T7,1,1.1,0.95,1.25,0.922,Ensemble_HW_Ridge
-9,Bột Cacao Nguyên Chất Đắk Lắk,kg,2026-12-06,CN,1,1.14,0.99,1.29,0.918,Ensemble_HW_Ridge
-9,Bột Cacao Nguyên Chất Đắk Lắk,kg,2026-12-07,T2,0,0.76,0.6,0.92,0.914,Ensemble_HW_Ridge
-9,Bột Cacao Nguyên Chất Đắk Lắk,kg,2026-12-08,T3,0,0.79,0.63,0.96,0.91,Ensemble_HW_Ridge
-9,Bột Cacao Nguyên Chất Đắk Lắk,kg,2026-12-09,T4,0,0.81,0.65,0.98,0.906,Ensemble_HW_Ridge
-9,Bột Cacao Nguyên Chất Đắk Lắk,kg,2026-12-10,T5,0,0.84,0.67,1.01,0.902,Ensemble_HW_Ridge
-9,Bột Cacao Nguyên Chất Đắk Lắk,kg,2026-12-11,T6,0,0.94,0.77,1.11,0.898,Ensemble_HW_Ridge
-10,Bột Matcha Uji Nhật Bản,kg,2026-12-05,T7,1,1.09,0.96,1.22,0.941,Ensemble_HW_Ridge
-10,Bột Matcha Uji Nhật Bản,kg,2026-12-06,CN,1,1.17,1.03,1.3,0.937,Ensemble_HW_Ridge
-10,Bột Matcha Uji Nhật Bản,kg,2026-12-07,T2,0,0.72,0.59,0.85,0.933,Ensemble_HW_Ridge
-10,Bột Matcha Uji Nhật Bản,kg,2026-12-08,T3,0,0.78,0.64,0.92,0.929,Ensemble_HW_Ridge
-10,Bột Matcha Uji Nhật Bản,kg,2026-12-09,T4,0,0.81,0.67,0.95,0.925,Ensemble_HW_Ridge
-10,Bột Matcha Uji Nhật Bản,kg,2026-12-10,T5,0,0.85,0.71,1.0,0.921,Ensemble_HW_Ridge
-10,Bột Matcha Uji Nhật Bản,kg,2026-12-11,T6,0,0.93,0.78,1.07,0.917,Ensemble_HW_Ridge
-11,Bột Frappe Base tạo sánh,kg,2026-12-05,T7,1,1.56,1.39,1.73,0.939,Ensemble_HW_Ridge
-11,Bột Frappe Base tạo sánh,kg,2026-12-06,CN,1,1.63,1.45,1.8,0.935,Ensemble_HW_Ridge
-11,Bột Frappe Base tạo sánh,kg,2026-12-07,T2,0,1.05,0.87,1.23,0.931,Ensemble_HW_Ridge
-11,Bột Frappe Base tạo sánh,kg,2026-12-08,T3,0,1.12,0.93,1.3,0.927,Ensemble_HW_Ridge
-11,Bột Frappe Base tạo sánh,kg,2026-12-09,T4,0,1.18,0.99,1.37,0.923,Ensemble_HW_Ridge
-11,Bột Frappe Base tạo sánh,kg,2026-12-10,T5,0,1.25,1.06,1.44,0.919,Ensemble_HW_Ridge
-11,Bột Frappe Base tạo sánh,kg,2026-12-11,T6,0,1.32,1.13,1.52,0.915,Ensemble_HW_Ridge
-12,Trà Đen Phúc Long Đặc Biệt,kg,2026-12-05,T7,1,1.37,1.19,1.56,0.927,Fourier_Ridge_ML
-12,Trà Đen Phúc Long Đặc Biệt,kg,2026-12-06,CN,1,1.39,1.2,1.58,0.923,Fourier_Ridge_ML
-12,Trà Đen Phúc Long Đặc Biệt,kg,2026-12-07,T2,0,0.97,0.77,1.16,0.919,Fourier_Ridge_ML
-12,Trà Đen Phúc Long Đặc Biệt,kg,2026-12-08,T3,0,1.0,0.8,1.2,0.915,Fourier_Ridge_ML
-12,Trà Đen Phúc Long Đặc Biệt,kg,2026-12-09,T4,0,1.0,0.8,1.21,0.911,Fourier_Ridge_ML
-12,Trà Đen Phúc Long Đặc Biệt,kg,2026-12-10,T5,0,1.05,0.84,1.26,0.907,Fourier_Ridge_ML
-12,Trà Đen Phúc Long Đặc Biệt,kg,2026-12-11,T6,0,1.18,0.96,1.39,0.903,Fourier_Ridge_ML
-13,Trà Ô Long Kim Tuyên Bảo Lộc,kg,2026-12-05,T7,1,2.26,2.03,2.49,0.936,HoltWinters_Seasonal
-13,Trà Ô Long Kim Tuyên Bảo Lộc,kg,2026-12-06,CN,1,2.27,2.04,2.51,0.932,HoltWinters_Seasonal
-13,Trà Ô Long Kim Tuyên Bảo Lộc,kg,2026-12-07,T2,0,1.41,1.17,1.65,0.928,HoltWinters_Seasonal
-13,Trà Ô Long Kim Tuyên Bảo Lộc,kg,2026-12-08,T3,0,1.5,1.25,1.74,0.924,HoltWinters_Seasonal
-13,Trà Ô Long Kim Tuyên Bảo Lộc,kg,2026-12-09,T4,0,1.56,1.31,1.81,0.92,HoltWinters_Seasonal
-13,Trà Ô Long Kim Tuyên Bảo Lộc,kg,2026-12-10,T5,0,1.69,1.44,1.95,0.916,HoltWinters_Seasonal
-13,Trà Ô Long Kim Tuyên Bảo Lộc,kg,2026-12-11,T6,0,1.86,1.59,2.12,0.912,HoltWinters_Seasonal
-14,Ly nhựa PET Takeaway 500ml,cái,2026-12-05,T7,1,784.0,727.0,841.0,0.962,Ensemble_HW_Ridge
-14,Ly nhựa PET Takeaway 500ml,cái,2026-12-06,CN,1,818.0,759.0,876.0,0.958,Ensemble_HW_Ridge
-14,Ly nhựa PET Takeaway 500ml,cái,2026-12-07,T2,0,517.0,457.0,576.0,0.954,Ensemble_HW_Ridge
-14,Ly nhựa PET Takeaway 500ml,cái,2026-12-08,T3,0,549.0,488.0,610.0,0.95,Ensemble_HW_Ridge
-14,Ly nhựa PET Takeaway 500ml,cái,2026-12-09,T4,0,562.0,499.0,624.0,0.946,Ensemble_HW_Ridge
-14,Ly nhựa PET Takeaway 500ml,cái,2026-12-10,T5,0,595.0,532.0,659.0,0.942,Ensemble_HW_Ridge
-14,Ly nhựa PET Takeaway 500ml,cái,2026-12-11,T6,0,659.0,594.0,724.0,0.938,Ensemble_HW_Ridge
-15,Ống hút giấy sinh học bọc màng,cái,2026-12-05,T7,1,784.0,727.0,841.0,0.962,Ensemble_HW_Ridge
-15,Ống hút giấy sinh học bọc màng,cái,2026-12-06,CN,1,818.0,759.0,876.0,0.958,Ensemble_HW_Ridge
-15,Ống hút giấy sinh học bọc màng,cái,2026-12-07,T2,0,517.0,457.0,576.0,0.954,Ensemble_HW_Ridge
-15,Ống hút giấy sinh học bọc màng,cái,2026-12-08,T3,0,549.0,488.0,610.0,0.95,Ensemble_HW_Ridge
-15,Ống hút giấy sinh học bọc màng,cái,2026-12-09,T4,0,562.0,499.0,624.0,0.946,Ensemble_HW_Ridge
-15,Ống hút giấy sinh học bọc màng,cái,2026-12-10,T5,0,595.0,532.0,659.0,0.942,Ensemble_HW_Ridge
-15,Ống hút giấy sinh học bọc màng,cái,2026-12-11,T6,0,659.0,594.0,724.0,0.938,Ensemble_HW_Ridge
+1,Hạt cà phê Robusta Buôn Ma Thuột,kg,2026-12-14,T2,0,4.23,3.56,4.9,0.94,HoltWinters_Seasonal
+1,Hạt cà phê Robusta Buôn Ma Thuột,kg,2026-12-15,T3,0,4.45,3.77,5.14,0.936,HoltWinters_Seasonal
+1,Hạt cà phê Robusta Buôn Ma Thuột,kg,2026-12-16,T4,0,4.58,3.88,5.28,0.932,HoltWinters_Seasonal
+1,Hạt cà phê Robusta Buôn Ma Thuột,kg,2026-12-17,T5,0,4.8,4.08,5.52,0.928,HoltWinters_Seasonal
+1,Hạt cà phê Robusta Buôn Ma Thuột,kg,2026-12-18,T6,0,5.37,4.63,6.1,0.924,HoltWinters_Seasonal
+1,Hạt cà phê Robusta Buôn Ma Thuột,kg,2026-12-19,T7,1,6.59,5.84,7.34,0.92,HoltWinters_Seasonal
+1,Hạt cà phê Robusta Buôn Ma Thuột,kg,2026-12-20,CN,1,6.81,6.04,7.57,0.916,HoltWinters_Seasonal
+2,Hạt cà phê Arabica Cầu Đất,kg,2026-12-14,T2,0,1.86,1.63,2.1,0.951,Ensemble_HW_Ridge
+2,Hạt cà phê Arabica Cầu Đất,kg,2026-12-15,T3,0,1.99,1.75,2.23,0.947,Ensemble_HW_Ridge
+2,Hạt cà phê Arabica Cầu Đất,kg,2026-12-16,T4,0,2.06,1.81,2.31,0.943,Ensemble_HW_Ridge
+2,Hạt cà phê Arabica Cầu Đất,kg,2026-12-17,T5,0,2.15,1.9,2.4,0.939,Ensemble_HW_Ridge
+2,Hạt cà phê Arabica Cầu Đất,kg,2026-12-18,T6,0,2.38,2.12,2.64,0.935,Ensemble_HW_Ridge
+2,Hạt cà phê Arabica Cầu Đất,kg,2026-12-19,T7,1,2.84,2.58,3.11,0.931,Ensemble_HW_Ridge
+2,Hạt cà phê Arabica Cầu Đất,kg,2026-12-20,CN,1,2.98,2.71,3.25,0.927,Ensemble_HW_Ridge
+3,Sữa tươi tiệt trùng Barista 1L,hộp,2026-12-14,T2,0,22.73,20.2,25.27,0.954,HoltWinters_Seasonal
+3,Sữa tươi tiệt trùng Barista 1L,hộp,2026-12-15,T3,0,24.31,21.71,26.91,0.95,HoltWinters_Seasonal
+3,Sữa tươi tiệt trùng Barista 1L,hộp,2026-12-16,T4,0,24.99,22.33,27.65,0.946,HoltWinters_Seasonal
+3,Sữa tươi tiệt trùng Barista 1L,hộp,2026-12-17,T5,0,26.34,23.62,29.06,0.942,HoltWinters_Seasonal
+3,Sữa tươi tiệt trùng Barista 1L,hộp,2026-12-18,T6,0,29.0,26.22,31.78,0.938,HoltWinters_Seasonal
+3,Sữa tươi tiệt trùng Barista 1L,hộp,2026-12-19,T7,1,34.86,32.02,37.7,0.933,HoltWinters_Seasonal
+3,Sữa tươi tiệt trùng Barista 1L,hộp,2026-12-20,CN,1,36.95,34.06,39.84,0.929,HoltWinters_Seasonal
+4,Sữa đặc Phương Nam 1.284kg,lon,2026-12-14,T2,0,7.06,6.17,7.94,0.948,Ensemble_HW_Ridge
+4,Sữa đặc Phương Nam 1.284kg,lon,2026-12-15,T3,0,7.31,6.41,8.22,0.944,Ensemble_HW_Ridge
+4,Sữa đặc Phương Nam 1.284kg,lon,2026-12-16,T4,0,7.49,6.57,8.42,0.94,Ensemble_HW_Ridge
+4,Sữa đặc Phương Nam 1.284kg,lon,2026-12-17,T5,0,7.95,7.0,8.89,0.936,Ensemble_HW_Ridge
+4,Sữa đặc Phương Nam 1.284kg,lon,2026-12-18,T6,0,8.81,7.85,9.78,0.932,Ensemble_HW_Ridge
+4,Sữa đặc Phương Nam 1.284kg,lon,2026-12-19,T7,1,10.81,9.83,11.8,0.928,Ensemble_HW_Ridge
+4,Sữa đặc Phương Nam 1.284kg,lon,2026-12-20,CN,1,11.22,10.22,12.23,0.924,Ensemble_HW_Ridge
+5,Sữa tươi thanh trùng Đà Lạt Milk 950ml,chai,2026-12-14,T2,0,10.28,8.84,11.71,0.943,Ensemble_HW_Ridge
+5,Sữa tươi thanh trùng Đà Lạt Milk 950ml,chai,2026-12-15,T3,0,10.55,9.08,12.03,0.939,Ensemble_HW_Ridge
+5,Sữa tươi thanh trùng Đà Lạt Milk 950ml,chai,2026-12-16,T4,0,10.74,9.23,12.25,0.935,Ensemble_HW_Ridge
+5,Sữa tươi thanh trùng Đà Lạt Milk 950ml,chai,2026-12-17,T5,0,11.53,9.98,13.07,0.931,Ensemble_HW_Ridge
+5,Sữa tươi thanh trùng Đà Lạt Milk 950ml,chai,2026-12-18,T6,0,12.79,11.21,14.36,0.927,Ensemble_HW_Ridge
+5,Sữa tươi thanh trùng Đà Lạt Milk 950ml,chai,2026-12-19,T7,1,16.03,14.42,17.64,0.923,Ensemble_HW_Ridge
+5,Sữa tươi thanh trùng Đà Lạt Milk 950ml,chai,2026-12-20,CN,1,16.16,14.52,17.8,0.919,Ensemble_HW_Ridge
+6,Siro Đào Monin 700ml,chai,2026-12-14,T2,0,2.62,2.06,3.17,0.913,Ensemble_HW_Ridge
+6,Siro Đào Monin 700ml,chai,2026-12-15,T3,0,2.71,2.14,3.28,0.909,Ensemble_HW_Ridge
+6,Siro Đào Monin 700ml,chai,2026-12-16,T4,0,2.91,2.33,3.49,0.905,Ensemble_HW_Ridge
+6,Siro Đào Monin 700ml,chai,2026-12-17,T5,0,3.02,2.43,3.62,0.901,Ensemble_HW_Ridge
+6,Siro Đào Monin 700ml,chai,2026-12-18,T6,0,3.26,2.65,3.87,0.897,Ensemble_HW_Ridge
+6,Siro Đào Monin 700ml,chai,2026-12-19,T7,1,3.88,3.26,4.5,0.893,Ensemble_HW_Ridge
+6,Siro Đào Monin 700ml,chai,2026-12-20,CN,1,4.08,3.45,4.71,0.889,Ensemble_HW_Ridge
+7,Siro Dâu Torani 750ml,chai,2026-12-14,T2,0,1.65,1.33,1.98,0.924,Ensemble_HW_Ridge
+7,Siro Dâu Torani 750ml,chai,2026-12-15,T3,0,1.63,1.3,1.96,0.92,Ensemble_HW_Ridge
+7,Siro Dâu Torani 750ml,chai,2026-12-16,T4,0,1.66,1.32,2.0,0.916,Ensemble_HW_Ridge
+7,Siro Dâu Torani 750ml,chai,2026-12-17,T5,0,1.78,1.44,2.13,0.912,Ensemble_HW_Ridge
+7,Siro Dâu Torani 750ml,chai,2026-12-18,T6,0,2.04,1.68,2.39,0.908,Ensemble_HW_Ridge
+7,Siro Dâu Torani 750ml,chai,2026-12-19,T7,1,2.49,2.13,2.85,0.904,Ensemble_HW_Ridge
+7,Siro Dâu Torani 750ml,chai,2026-12-20,CN,1,2.59,2.22,2.96,0.9,Ensemble_HW_Ridge
+8,Xốt Socola Hershey 1.36kg,chai,2026-12-14,T2,0,1.18,1.02,1.34,0.95,Ensemble_HW_Ridge
+8,Xốt Socola Hershey 1.36kg,chai,2026-12-15,T3,0,1.22,1.05,1.38,0.946,Ensemble_HW_Ridge
+8,Xốt Socola Hershey 1.36kg,chai,2026-12-16,T4,0,1.29,1.12,1.46,0.942,Ensemble_HW_Ridge
+8,Xốt Socola Hershey 1.36kg,chai,2026-12-17,T5,0,1.35,1.18,1.52,0.938,Ensemble_HW_Ridge
+8,Xốt Socola Hershey 1.36kg,chai,2026-12-18,T6,0,1.5,1.32,1.67,0.934,Ensemble_HW_Ridge
+8,Xốt Socola Hershey 1.36kg,chai,2026-12-19,T7,1,1.8,1.62,1.98,0.93,Ensemble_HW_Ridge
+8,Xốt Socola Hershey 1.36kg,chai,2026-12-20,CN,1,1.87,1.69,2.05,0.926,Ensemble_HW_Ridge
+9,Bột Cacao Nguyên Chất Đắk Lắk,kg,2026-12-14,T2,0,0.78,0.64,0.91,0.937,Ensemble_HW_Ridge
+9,Bột Cacao Nguyên Chất Đắk Lắk,kg,2026-12-15,T3,0,0.8,0.66,0.94,0.933,Ensemble_HW_Ridge
+9,Bột Cacao Nguyên Chất Đắk Lắk,kg,2026-12-16,T4,0,0.84,0.7,0.98,0.929,Ensemble_HW_Ridge
+9,Bột Cacao Nguyên Chất Đắk Lắk,kg,2026-12-17,T5,0,0.89,0.75,1.03,0.925,Ensemble_HW_Ridge
+9,Bột Cacao Nguyên Chất Đắk Lắk,kg,2026-12-18,T6,0,0.96,0.81,1.11,0.921,Ensemble_HW_Ridge
+9,Bột Cacao Nguyên Chất Đắk Lắk,kg,2026-12-19,T7,1,1.15,1.0,1.3,0.917,Ensemble_HW_Ridge
+9,Bột Cacao Nguyên Chất Đắk Lắk,kg,2026-12-20,CN,1,1.23,1.08,1.38,0.913,Ensemble_HW_Ridge
+10,Bột Matcha Uji Nhật Bản,kg,2026-12-14,T2,0,0.75,0.62,0.88,0.932,Ensemble_HW_Ridge
+10,Bột Matcha Uji Nhật Bản,kg,2026-12-15,T3,0,0.81,0.67,0.94,0.928,Ensemble_HW_Ridge
+10,Bột Matcha Uji Nhật Bản,kg,2026-12-16,T4,0,0.81,0.67,0.95,0.924,Ensemble_HW_Ridge
+10,Bột Matcha Uji Nhật Bản,kg,2026-12-17,T5,0,0.88,0.73,1.02,0.92,Ensemble_HW_Ridge
+10,Bột Matcha Uji Nhật Bản,kg,2026-12-18,T6,0,0.99,0.84,1.13,0.916,Ensemble_HW_Ridge
+10,Bột Matcha Uji Nhật Bản,kg,2026-12-19,T7,1,1.19,1.04,1.34,0.912,Ensemble_HW_Ridge
+10,Bột Matcha Uji Nhật Bản,kg,2026-12-20,CN,1,1.22,1.07,1.37,0.908,Ensemble_HW_Ridge
+11,Bột Frappe Base tạo sánh,kg,2026-12-14,T2,0,1.1,0.91,1.29,0.938,Ensemble_HW_Ridge
+11,Bột Frappe Base tạo sánh,kg,2026-12-15,T3,0,1.15,0.95,1.35,0.934,Ensemble_HW_Ridge
+11,Bột Frappe Base tạo sánh,kg,2026-12-16,T4,0,1.2,0.99,1.4,0.93,Ensemble_HW_Ridge
+11,Bột Frappe Base tạo sánh,kg,2026-12-17,T5,0,1.27,1.06,1.48,0.926,Ensemble_HW_Ridge
+11,Bột Frappe Base tạo sánh,kg,2026-12-18,T6,0,1.44,1.23,1.65,0.922,Ensemble_HW_Ridge
+11,Bột Frappe Base tạo sánh,kg,2026-12-19,T7,1,1.73,1.52,1.95,0.918,Ensemble_HW_Ridge
+11,Bột Frappe Base tạo sánh,kg,2026-12-20,CN,1,1.74,1.52,1.96,0.914,Ensemble_HW_Ridge
+12,Trà Đen Phúc Long Đặc Biệt,kg,2026-12-14,T2,0,0.98,0.77,1.19,0.913,Ensemble_HW_Ridge
+12,Trà Đen Phúc Long Đặc Biệt,kg,2026-12-15,T3,0,1.02,0.8,1.23,0.909,Ensemble_HW_Ridge
+12,Trà Đen Phúc Long Đặc Biệt,kg,2026-12-16,T4,0,1.09,0.87,1.31,0.905,Ensemble_HW_Ridge
+12,Trà Đen Phúc Long Đặc Biệt,kg,2026-12-17,T5,0,1.13,0.91,1.36,0.901,Ensemble_HW_Ridge
+12,Trà Đen Phúc Long Đặc Biệt,kg,2026-12-18,T6,0,1.22,0.99,1.45,0.897,Ensemble_HW_Ridge
+12,Trà Đen Phúc Long Đặc Biệt,kg,2026-12-19,T7,1,1.46,1.22,1.69,0.893,Ensemble_HW_Ridge
+12,Trà Đen Phúc Long Đặc Biệt,kg,2026-12-20,CN,1,1.53,1.29,1.77,0.889,Ensemble_HW_Ridge
+13,Trà Ô Long Kim Tuyên Bảo Lộc,kg,2026-12-14,T2,0,1.54,1.32,1.76,0.936,HoltWinters_Seasonal
+13,Trà Ô Long Kim Tuyên Bảo Lộc,kg,2026-12-15,T3,0,1.55,1.32,1.78,0.932,HoltWinters_Seasonal
+13,Trà Ô Long Kim Tuyên Bảo Lộc,kg,2026-12-16,T4,0,1.6,1.37,1.83,0.928,HoltWinters_Seasonal
+13,Trà Ô Long Kim Tuyên Bảo Lộc,kg,2026-12-17,T5,0,1.69,1.46,1.93,0.924,HoltWinters_Seasonal
+13,Trà Ô Long Kim Tuyên Bảo Lộc,kg,2026-12-18,T6,0,1.91,1.67,2.15,0.92,HoltWinters_Seasonal
+13,Trà Ô Long Kim Tuyên Bảo Lộc,kg,2026-12-19,T7,1,2.38,2.14,2.63,0.916,HoltWinters_Seasonal
+13,Trà Ô Long Kim Tuyên Bảo Lộc,kg,2026-12-20,CN,1,2.45,2.2,2.7,0.912,HoltWinters_Seasonal
+14,Ly nhựa PET Takeaway 500ml,cái,2026-12-14,T2,0,544.0,478.0,610.0,0.962,HoltWinters_Seasonal
+14,Ly nhựa PET Takeaway 500ml,cái,2026-12-15,T3,0,572.0,504.0,639.0,0.958,HoltWinters_Seasonal
+14,Ly nhựa PET Takeaway 500ml,cái,2026-12-16,T4,0,592.0,523.0,661.0,0.954,HoltWinters_Seasonal
+14,Ly nhựa PET Takeaway 500ml,cái,2026-12-17,T5,0,624.0,553.0,694.0,0.95,HoltWinters_Seasonal
+14,Ly nhựa PET Takeaway 500ml,cái,2026-12-18,T6,0,691.0,619.0,763.0,0.946,HoltWinters_Seasonal
+14,Ly nhựa PET Takeaway 500ml,cái,2026-12-19,T7,1,847.0,773.0,920.0,0.942,HoltWinters_Seasonal
+14,Ly nhựa PET Takeaway 500ml,cái,2026-12-20,CN,1,881.0,806.0,956.0,0.938,HoltWinters_Seasonal
+15,Ống hút giấy sinh học bọc màng,cái,2026-12-14,T2,0,544.0,478.0,610.0,0.962,HoltWinters_Seasonal
+15,Ống hút giấy sinh học bọc màng,cái,2026-12-15,T3,0,572.0,504.0,639.0,0.958,HoltWinters_Seasonal
+15,Ống hút giấy sinh học bọc màng,cái,2026-12-16,T4,0,592.0,523.0,661.0,0.954,HoltWinters_Seasonal
+15,Ống hút giấy sinh học bọc màng,cái,2026-12-17,T5,0,624.0,553.0,694.0,0.95,HoltWinters_Seasonal
+15,Ống hút giấy sinh học bọc màng,cái,2026-12-18,T6,0,691.0,619.0,763.0,0.946,HoltWinters_Seasonal
+15,Ống hút giấy sinh học bọc màng,cái,2026-12-19,T7,1,847.0,773.0,920.0,0.942,HoltWinters_Seasonal
+15,Ống hút giấy sinh học bọc màng,cái,2026-12-20,CN,1,881.0,806.0,956.0,0.938,HoltWinters_Seasonal

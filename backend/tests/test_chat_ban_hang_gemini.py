@@ -487,17 +487,24 @@ def test_sales_history_and_simulation_7_days_from_sunday(
     warehouse_headers,
 ):
     """Kiểm thử lịch sử bán hàng & sinh dữ liệu 7 ngày liên tiếp tính từ Chủ nhật (CN -> T7)."""
-    from datetime import date
+    from datetime import date, timedelta
 
-    # Chọn ngày tham chiếu Thứ 7 2026-12-19 -> tuần CN->T7 tương lai (CN 2026-12-13 .. T7 2026-12-19) chưa có dữ liệu
-    ref_day = "2026-12-19"
+    # Chọn động tuần CN -> T7 hoàn toàn trong tương lai (sau date.today()) để luôn trống dữ liệu dù chạy vào ngày nào
+    today = date.today()
+    days_until_next_sun = (6 - today.weekday()) % 7
+    if days_until_next_sun == 0:
+        days_until_next_sun = 7
+    next_sun = today + timedelta(days=days_until_next_sun)
+    next_sat = next_sun + timedelta(days=6)
+    sun_iso = next_sun.isoformat()
+    ref_day = next_sat.isoformat()
 
     # 1. Trước khi sinh: API trả đủ 7 ngày CN -> T7 với so_ngay_co_du_lieu == 0
     r_before = client.get("/api/v1/dinh-muc-bom/lich-su-7-ngay-tu-chu-nhat", params={"ngay_tham_chieu": ref_day})
     assert r_before.status_code == 200
     b = r_before.json()
-    assert b["tu_ngay"] == "2026-12-13"  # Chủ nhật
-    assert b["den_ngay"] == "2026-12-19"  # Thứ 7
+    assert b["tu_ngay"] == sun_iso  # Chủ nhật
+    assert b["den_ngay"] == ref_day  # Thứ 7
     assert date.fromisoformat(b["tu_ngay"]).weekday() == 6
     assert date.fromisoformat(b["den_ngay"]).weekday() == 5
     assert [x["nhan_thu"] for x in b["theo_ngay"]] == ["CN", "T2", "T3", "T4", "T5", "T6", "T7"]
@@ -518,8 +525,8 @@ def test_sales_history_and_simulation_7_days_from_sunday(
     )
     assert r_gen.status_code == 200
     g = r_gen.json()
-    assert g["tu_ngay"] == "2026-12-13"
-    assert g["den_ngay"] == "2026-12-19"
+    assert g["tu_ngay"] == sun_iso
+    assert g["den_ngay"] == ref_day
     assert g["so_ngay_sinh_moi"] == 7
     assert g["tong_so_phieu"] == 21
     assert g["tong_so_ly"] > 0
@@ -535,11 +542,11 @@ def test_sales_history_and_simulation_7_days_from_sunday(
 
     r_filtered = client.get(
         "/api/v1/dinh-muc-bom/lich-su-pos",
-        params={"tu_ngay": "2026-12-13", "den_ngay": "2026-12-13", "gioi_han": 50},
+        params={"tu_ngay": sun_iso, "den_ngay": sun_iso, "gioi_han": 50},
     )
     assert r_filtered.status_code == 200
     assert len(r_filtered.json()) > 0
-    assert all(row["ngay_ban"] == "2026-12-13" for row in r_filtered.json())
+    assert all(row["ngay_ban"] == sun_iso for row in r_filtered.json())
 
     # 5. Gọi sinh lại lần 2 -> chống trùng (so_ngay_sinh_moi == 0)
     r_dup = client.post(

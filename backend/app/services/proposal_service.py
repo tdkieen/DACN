@@ -14,7 +14,7 @@ from app.schemas.proposal import (
     PurchaseOrderOut, PurchaseOrderDetailOut, PurchaseOrderStatusUpdate,
     PurchaseOrderReceiveRequest,
 )
-from app.services.inventory_service import compute_ingredient_metrics
+from app.services.inventory_service import compute_ingredient_metrics, get_incoming_stock_map
 from app.services.supplier_service import evaluate_suppliers_mcdm
 
 FINALIZED_PROPOSAL_STATUSES = {"DA_DUYET", "TU_CHOI"}
@@ -157,7 +157,7 @@ def update_proposal_details(
     update_data: ProposalDetailsUpdateRequest,
 ) -> PurchaseProposalOut:
     """
-    Tuần 8: Cập nhật số lượng đề xuất cho từng dòng của phiếu đề xuất và tính lại `tong_tien_du_kien`.
+    Cập nhật số lượng đề xuất và/hoặc đổi nhà cung cấp cho từng dòng của phiếu đề xuất và tính lại `tong_tien_du_kien`.
     Chỉ cho phép chỉnh sửa khi phiếu đang ở trạng thái CHO_DUYET hoặc DA_SUA.
     """
     p = db.query(PurchaseProposal).filter(PurchaseProposal.ma_phieu_de_xuat == proposal_id).first()
@@ -180,19 +180,45 @@ def update_proposal_details(
         qty = float(item.so_luong_de_xuat)
         if not math.isfinite(qty) or qty < 0:
             raise ValueError("Số lượng đề xuất phải là số hợp lệ lớn hơn hoặc bằng 0")
-        pending_updates[item.ma_chi_tiet] = round(qty, 2)
+        d_orig = detail_map[item.ma_chi_tiet]
+        new_sup_id = d_orig.ma_nha_cung_cap
+        new_price = float(d_orig.don_gia_du_kien)
+        if item.ma_nha_cung_cap is not None and int(item.ma_nha_cung_cap) != d_orig.ma_nha_cung_cap:
+            sup = db.query(Supplier).filter(
+                Supplier.ma_nha_cung_cap == int(item.ma_nha_cung_cap),
+                Supplier.trang_thai == True,
+            ).first()
+            if not sup:
+                raise ValueError(f"Nhà cung cấp #{item.ma_nha_cung_cap} không tồn tại hoặc đã ngừng hợp tác")
+            quot = db.query(SupplierQuotation).filter(
+                SupplierQuotation.ma_nha_cung_cap == sup.ma_nha_cung_cap,
+                SupplierQuotation.ma_nguyen_lieu == d_orig.ma_nguyen_lieu,
+            ).first()
+            if not quot or float(quot.don_gia or 0) <= 0:
+                raise ValueError(
+                    f"Nhà cung cấp '{sup.ten_nha_cung_cap}' chưa có báo giá cho nguyên liệu #{d_orig.ma_nguyen_lieu}"
+                )
+            new_sup_id = sup.ma_nha_cung_cap
+            new_price = round(float(quot.don_gia), 2)
+        pending_updates[item.ma_chi_tiet] = (round(qty, 2), new_sup_id, new_price)
 
     # Kiểm tra trước tổng tiền sau chỉnh sửa để tránh phiếu có tổng tiền = 0
     projected_total = 0.0
     for d in p.details:
-        new_qty = pending_updates.get(d.ma_chi_tiet, d.so_luong_de_xuat)
-        projected_total += round(new_qty * d.don_gia_du_kien, 2)
+        if d.ma_chi_tiet in pending_updates:
+            new_qty, _, new_price = pending_updates[d.ma_chi_tiet]
+        else:
+            new_qty, new_price = d.so_luong_de_xuat, d.don_gia_du_kien
+        projected_total += round(new_qty * new_price, 2)
 
     if projected_total <= 0:
         raise ValueError("Tổng tiền dự kiến sau điều chỉnh phải lớn hơn 0 (ít nhất một mặt hàng có số lượng > 0)")
 
-    for detail_id, new_qty in pending_updates.items():
-        detail_map[detail_id].so_luong_de_xuat = new_qty
+    for detail_id, (new_qty, new_sup_id, new_price) in pending_updates.items():
+        d_target = detail_map[detail_id]
+        d_target.so_luong_de_xuat = new_qty
+        d_target.ma_nha_cung_cap = new_sup_id
+        d_target.don_gia_du_kien = new_price
 
     p.tong_tien_du_kien = round(projected_total, 2)
     db.commit()
@@ -315,6 +341,7 @@ def _serialize_purchase_order(o: PurchaseOrder) -> PurchaseOrderOut:
         ma_phieu_de_xuat=o.ma_phieu_de_xuat,
         ma_nha_cung_cap=o.ma_nha_cung_cap,
         ten_nha_cung_cap=o.supplier.ten_nha_cung_cap if o.supplier else None,
+        sdt_nha_cung_cap=o.supplier.sdt if o.supplier else None,
         ngay_tao=o.ngay_tao,
         tong_tien=o.tong_tien,
         trang_thai=o.trang_thai,
@@ -381,6 +408,7 @@ def get_purchase_order_detail(db: Session, order_id: int) -> Optional[PurchaseOr
         ma_phieu_de_xuat=o.ma_phieu_de_xuat,
         ma_nha_cung_cap=o.ma_nha_cung_cap,
         ten_nha_cung_cap=o.supplier.ten_nha_cung_cap if o.supplier else None,
+        sdt_nha_cung_cap=o.supplier.sdt if o.supplier else None,
         ngay_tao=o.ngay_tao,
         tong_tien=o.tong_tien,
         trang_thai=o.trang_thai,
@@ -537,34 +565,62 @@ def generate_ai_proposal(db: Session) -> PurchaseProposalOut:
     cleanup_empty_proposals(db)
 
     ingredients = db.query(Ingredient).filter(Ingredient.trang_thai == True).all()
+    incoming_map = get_incoming_stock_map(db)
     depleted_items = []
 
     for ing in ingredients:
-        tinh_trang, nhu_cau_7ngay, rop, can_bo_sung, thong_bao = compute_ingredient_metrics(db, ing)
-        if tinh_trang == "NGUY_CO_THIEU" or ing.ton_kho_hien_tai <= rop:
+        inc = incoming_map.get(ing.ma_nguyen_lieu, 0.0)
+        tinh_trang, nhu_cau_7ngay, rop, can_bo_sung, thong_bao = compute_ingredient_metrics(db, ing, incoming_qty=inc)
+        if tinh_trang == "NGUY_CO_THIEU" and can_bo_sung > 0:
             depleted_items.append((ing, nhu_cau_7ngay, rop, can_bo_sung))
 
-    # Nếu tất cả đều an toàn, lấy 2 nguyên liệu có tỷ lệ tồn/ROP thấp nhất để mô phỏng đề xuất
+    # Không tự bịa đề xuất mua khi toàn bộ kho đang đủ hàng (có xét hàng đang giao)
     if not depleted_items:
-        sorted_by_ratio = sorted(
-            ingredients,
-            key=lambda x: x.ton_kho_hien_tai / max(x.muc_ton_an_toan, 1.0)
+        raise ValueError("Tất cả nguyên liệu hiện đều đủ hàng (hoặc đã có đơn đang giao), chưa cần tạo phiếu đề xuất mua mới.")
+
+    quoted_candidates = []
+    unquoted_names = []
+    for ing, nhu_cau_7ngay, rop, can_bo_sung in depleted_items:
+        mcdm_res = evaluate_suppliers_mcdm(db, ing.ma_nguyen_lieu)
+        best_supplier = mcdm_res.nha_cung_cap_toi_uu
+
+        quotation = None
+        if best_supplier:
+            quotation = db.query(SupplierQuotation).join(Supplier).filter(
+                Supplier.trang_thai == True,
+                SupplierQuotation.ma_nguyen_lieu == ing.ma_nguyen_lieu,
+                SupplierQuotation.ma_nha_cung_cap == best_supplier.ma_nha_cung_cap,
+            ).first()
+
+        if not quotation:
+            quotation = db.query(SupplierQuotation).join(Supplier).filter(
+                Supplier.trang_thai == True,
+                SupplierQuotation.ma_nguyen_lieu == ing.ma_nguyen_lieu,
+            ).first()
+
+        if not quotation:
+            unquoted_names.append(ing.ten_nguyen_lieu)
+            continue
+        quoted_candidates.append((ing, nhu_cau_7ngay, rop, can_bo_sung, best_supplier, quotation))
+
+    if not quoted_candidates:
+        sample = ", ".join(unquoted_names[:3])
+        raise ValueError(
+            f"Các nguyên liệu thiếu hàng ({sample}) chưa có báo giá nhà cung cấp. "
+            "Hãy thêm báo giá ở trang Nhà cung cấp trước khi lập đề xuất."
         )
-        for ing in sorted_by_ratio[:2]:
-            _, nhu_cau_7ngay, rop, _, _ = compute_ingredient_metrics(db, ing)
-            can_bo_sung = round(max(ing.muc_ton_toi_da - ing.ton_kho_hien_tai, rop * 1.5), 1)
-            depleted_items.append((ing, nhu_cau_7ngay, rop, can_bo_sung))
 
     now = datetime.now()
+    note_skip = f" (Bỏ qua {len(unquoted_names)} mặt hàng chưa có báo giá NCC)." if unquoted_names else ""
     proposal = PurchaseProposal(
         ngay_tao=now,
         tong_tien_du_kien=0.0,
         trang_thai="CHO_DUYET",
         ly_do_tong_quan=(
             f"AI Procurement Agent đã quét toàn bộ {len(ingredients)} nguyên vật liệu và phát hiện "
-            f"{len(depleted_items)} mặt hàng chạm ngưỡng cảnh báo tồn kho (ROP). "
-            f"Hệ thống đã tự động tính toán nhu cầu 7 ngày tới, đối chiếu báo giá các nhà cung cấp "
-            f"bằng giải thuật MCDM và chọn đối tác tối ưu nhất."
+            f"{len(quoted_candidates)} mặt hàng chạm ngưỡng cảnh báo tồn kho (ROP). "
+            f"Hệ thống đã tính nhu cầu 7 ngày tới, đối chiếu báo giá các nhà cung cấp "
+            f"bằng giải thuật MCDM và chọn đối tác tối ưu nhất.{note_skip}"
         ),
         nguoi_tao="AI Procurement Agent (MCDM & ROP Engine)"
     )
@@ -572,35 +628,19 @@ def generate_ai_proposal(db: Session) -> PurchaseProposalOut:
     db.flush()
 
     total_amount = 0.0
-    for ing, nhu_cau_7ngay, rop, can_bo_sung in depleted_items:
-        mcdm_res = evaluate_suppliers_mcdm(db, ing.ma_nguyen_lieu)
-        best_supplier = mcdm_res.nha_cung_cap_toi_uu
+    for ing, nhu_cau_7ngay, rop, can_bo_sung, best_supplier, quotation in quoted_candidates:
+        supplier_id = quotation.ma_nha_cung_cap
+        unit_price = float(quotation.don_gia)
+        moq = float(quotation.so_luong_dat_toi_thieu or 1.0)
+        lead_time = int(quotation.thoi_gian_giao_hang or 2)
 
-        quotation = None
-        if best_supplier:
-            quotation = db.query(SupplierQuotation).filter(
-                SupplierQuotation.ma_nguyen_lieu == ing.ma_nguyen_lieu,
-                SupplierQuotation.ma_nha_cung_cap == best_supplier.ma_nha_cung_cap
-            ).first()
-
-        if not quotation:
-            quotation = db.query(SupplierQuotation).filter(
-                SupplierQuotation.ma_nguyen_lieu == ing.ma_nguyen_lieu
-            ).first()
-
-        supplier_id = quotation.ma_nha_cung_cap if quotation else 1
-        unit_price = quotation.don_gia if quotation else 50000.0
-        moq = quotation.so_luong_dat_toi_thieu if quotation else 1.0
-        lead_time = quotation.thoi_gian_giao_hang if quotation else 2
-
-        # Làm tròn theo MOQ (Mục 6.3 Đặc tả)
         raw_qty = max(can_bo_sung, moq, 1.0)
         order_qty = round(math.ceil(raw_qty / moq) * moq, 1) if moq > 0 else round(raw_qty, 1)
         subtotal = round(order_qty * unit_price, 2)
         total_amount += subtotal
 
-        supplier_name = best_supplier.ten_nha_cung_cap if best_supplier else "Nhà cung cấp chuẩn"
-        score_val = best_supplier.diem_tong_hop_mcdm if best_supplier else 90.0
+        supplier_name = best_supplier.ten_nha_cung_cap if best_supplier else (quotation.supplier.ten_nha_cung_cap if quotation.supplier else f"NCC #{supplier_id}")
+        score_val = best_supplier.diem_tong_hop_mcdm if best_supplier else 85.0
 
         detail = ProposalDetail(
             ma_phieu_de_xuat=proposal.ma_phieu_de_xuat,

@@ -104,3 +104,44 @@ def test_input_validation_and_fefo_deduction(client, manager_headers, warehouse_
     fresh_after = next(b for b in batches_after if b["ma_lo_nha_cung_cap"] == "DLM-FRESH")
     assert near_after["so_luong_con_lai"] == near_before["so_luong_con_lai"] - 4.0
     assert fresh_after["so_luong_con_lai"] == fresh_before["so_luong_con_lai"]
+
+
+def test_change_own_password_and_case_insensitive_login(client, manager_headers, admin_headers):
+    # Đăng nhập không phân biệt hoa/thường ở email
+    res_upper = client.post("/api/v1/auth/login", json={"email": "  QuanLy@Coffee.VN ", "mat_khau": "admin123"})
+    assert res_upper.status_code == 200
+
+    # Tạo tài khoản trùng email khác chữ hoa/thường hoặc email sai định dạng -> 400
+    assert client.post(
+        "/api/v1/auth/users",
+        json={"ten_nguoi_dung": "Trùng", "email": "QUANLY@coffee.vn", "mat_khau": "secret123", "vai_tro": "NHAN_VIEN_KHO"},
+        headers=admin_headers,
+    ).status_code == 400
+    assert client.post(
+        "/api/v1/auth/users",
+        json={"ten_nguoi_dung": "Email Sai", "email": "khong-co-a-cong", "mat_khau": "secret123", "vai_tro": "NHAN_VIEN_KHO"},
+        headers=admin_headers,
+    ).status_code == 400
+
+    # Tự đổi mật khẩu: chưa đăng nhập -> 401; sai mật khẩu cũ -> 400; mật khẩu mới quá ngắn -> 400
+    assert client.post("/api/v1/auth/change-password", json={"mat_khau_cu": "admin123", "mat_khau_moi": "newpass123"}).status_code == 401
+    assert client.post(
+        "/api/v1/auth/change-password",
+        json={"mat_khau_cu": "sai_roi", "mat_khau_moi": "newpass123"},
+        headers=manager_headers,
+    ).status_code == 400
+    assert client.post(
+        "/api/v1/auth/change-password",
+        json={"mat_khau_cu": "admin123", "mat_khau_moi": "123"},
+        headers=manager_headers,
+    ).status_code == 400
+
+    # Đổi mật khẩu thành công -> mật khẩu cũ hết hiệu lực, mật khẩu mới đăng nhập được
+    ok = client.post(
+        "/api/v1/auth/change-password",
+        json={"mat_khau_cu": "admin123", "mat_khau_moi": "matkhau_moi_2026"},
+        headers=manager_headers,
+    )
+    assert ok.status_code == 200
+    assert client.post("/api/v1/auth/login", json={"email": "quanly@coffee.vn", "mat_khau": "admin123"}).status_code == 401
+    assert client.post("/api/v1/auth/login", json={"email": "quanly@coffee.vn", "mat_khau": "matkhau_moi_2026"}).status_code == 200

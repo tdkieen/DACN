@@ -1,14 +1,14 @@
 {
   "ma_nhat_ky": 1,
-  "thoi_gian": "2026-12-04T22:15:52.260000",
+  "thoi_gian": "2026-12-13T02:56:52.459638",
   "che_do_agent": "HYBRID_MULTI_MODEL_ORCHESTRATOR",
   "mo_hinh_llm": "gemini-3.8-flash",
   "da_ket_noi_gemini_cloud": false,
   "cac_mo_hinh_ket_hop": [
     "Time-Series ML (Ensemble_HW_Ridge)",
     "Dynamic ROP & Safety Stock Engine (95% CI)",
-    "MCDM Multi-Criteria Supplier Scoring",
-    "FEFO Batch Expiry Risk Checker",
+    "MCDM Multi-Criteria Supplier Scoring (CAN_BANG)",
+    "FEFO Batch Expiry & Pending-Order Checker",
     "AI Agent Function Calling Orchestrator (gemini-3.8-flash)"
   ],
   "so_buoc_suy_luan": 3,
@@ -21,7 +21,7 @@
         "chi_lay_can_dat": true,
         "ma_nguyen_lieu": 4
       },
-      "tom_tat_ket_qua": "Quét 15 nguyên liệu, phát hiện 1 mặt hàng chạm ngưỡng ROP cần bổ sung: Sữa đặc Phương Nam 1.284kg (Tồn 45 ≤ ROP 28,25)"
+      "tom_tat_ket_qua": "Quét kho hoàn tất: không có mặt hàng dưới ROP trong phạm vi chọn; phân tích dự phòng 1 mặt hàng: Sữa đặc Phương Nam 1.284kg (Tồn 45 > ROP 28,66)"
     },
     {
       "buoc": 2,
@@ -30,21 +30,22 @@
       "tham_so": {
         "ma_nguyen_lieu": 4
       },
-      "tom_tat_ket_qua": "Sữa đặc Phương Nam 1.284kg: Mô hình Ensemble_HW_Ridge dự báo 7 ngày tới cần 57,78 lon (TB 8,25 lon/ngày, độ tin cậy 93,9%)."
+      "tom_tat_ket_qua": "Sữa đặc Phương Nam 1.284kg: Mô hình Ensemble_HW_Ridge dự báo 7 ngày tới cần 60,65 lon (TB 8,66 lon/ngày, độ tin cậy 93,6%)."
     },
     {
       "buoc": 3,
       "ten_tool": "lay_bao_gia_nha_cung_cap",
-      "mo_hinh_con": "MCDM Multi-Criteria Supplier Scoring",
+      "mo_hinh_con": "MCDM Multi-Criteria Supplier Scoring (CAN_BANG)",
       "tham_so": {
-        "ma_nguyen_lieu": 4
+        "ma_nguyen_lieu": 4,
+        "chien_luoc_mcdm": "CAN_BANG"
       },
-      "tom_tat_ket_qua": "Sữa đặc Phương Nam 1.284kg: Xếp hạng 1 NCC -> Chọn 'Đại lý Phân phối Sữa Horeca Sài Gòn' (Điểm MCDM 98,5/100, giá 68.000 ₫/lon, giao 1 ngày, MOQ 6 lon)."
+      "tom_tat_ket_qua": "Sữa đặc Phương Nam 1.284kg: Xếp hạng 1 NCC (CAN_BANG) -> Chọn 'Đại lý Phân phối Sữa Horeca Sài Gòn' (Điểm MCDM 98,5/100, giá 68.000 ₫/lon, giao 1 ngày, MOQ 6 lon)."
     }
   ],
   "ma_phieu_de_xuat": null,
   "tong_tien_de_xuat": 0.0,
   "so_mat_hang_de_xuat": 0,
-  "phan_hoi_agent": "[Kiến trúc Hybrid Multi-Model AI] AI Procurement Agent đã phối hợp các mô hình dự báo chuỗi thời gian (Ensemble_HW_Ridge), bộ tính điểm đặt hàng lại (Dynamic ROP & Safety Stock), kiểm tra lô hàng FEFO và giải thuật đa tiêu chí MCDM trên toàn bộ 15 nguyên vật liệu. Phát hiện 1 mặt hàng chạm ngưỡng cảnh báo ROP cần lập phiếu đề xuất mua bổ sung ở trạng thái CHỜ DUYỆT để Quản lý cửa hàng thẩm định.\n- Sữa đặc Phương Nam 1.284kg: Tồn 45 ≤ ROP 28,25 lon | Dự báo 7N (Ensemble_HW_Ridge): 57,78 lon | Đặt 0 lon từ 'Đại lý Phân phối Sữa Horeca Sài Gòn' (MCDM 98,5/100, 0 ₫)",
-  "thoi_gian_xu_ly_giay": 0.0667
+  "phan_hoi_agent": "- **Sữa đặc Phương Nam 1.284kg**: Tồn 45 > ROP 28,66 lon | Dự báo 7N (Ensemble_HW_Ridge): 60,65 lon | Dự phòng 0 lon từ **Đại lý Phân phối Sữa Horeca Sài Gòn** (MCDM 98,5/100, 0 ₫)",
+  "thoi_gian_xu_ly_giay": 0.4441
 }

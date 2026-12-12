@@ -29,6 +29,7 @@ class KeHoachBoSungNguyenLieuOut(BaseModel):
     danh_muc: Optional[str] = ""
     don_vi_tinh: str
     ton_kho_hien_tai: float
+    hang_dang_ve: float = 0.0
     nhu_cau_tb_ngay: float
     nhu_cau_du_bao_7ngay: float = 0.0
     mo_hinh_du_bao: str = "Ensemble_HW_Ridge"

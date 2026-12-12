@@ -12,6 +12,10 @@ class DashboardStatsOut(BaseModel):
     don_cho_giao: int = 0
     don_qua_han: int = 0
     don_hoan_thanh: int = 0
+    # Chỉ số vận hành hằng ngày cho chủ quán
+    doanh_thu_hom_nay: float = 0.0
+    so_ly_hom_nay: float = 0.0
+    lo_sap_het_han: int = 0
 
 class AlertItemOut(BaseModel):
     ma_nguyen_lieu: int

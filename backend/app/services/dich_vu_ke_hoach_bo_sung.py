@@ -179,11 +179,21 @@ def _lay_thong_tin_du_bao_7_ngay_ml(
         else:
             bien_do_ci95_tb = tb_ngay * 0.15
     else:
-        tb_ngay = max(float(ingredient.muc_ton_an_toan or 1.0) * 0.4, 2.0)
-        tong_7_ngay = tb_ngay * 7.0
-        ten_mo_hinh = "Ensemble_HW_Ridge"
-        do_tin_cay_pct = 90.0
-        bien_do_ci95_tb = tb_ngay * 0.15
+        # Nguyên liệu mới chưa có dòng dự báo: ưu tiên số ly ước lượng quy đổi BOM, không bịa Ensemble_HW_Ridge (90%)
+        from app.services.dich_vu_du_bao_ai import tinh_uoc_luong_tieu_hao_ngay_tu_bom
+        bom_est = tinh_uoc_luong_tieu_hao_ngay_tu_bom(db).get(ingredient.ma_nguyen_lieu, 0.0)
+        if bom_est > 0:
+            tb_ngay = float(bom_est)
+            tong_7_ngay = tb_ngay * 7.0
+            ten_mo_hinh = "UocLuong_BOM"
+            do_tin_cay_pct = 75.0
+            bien_do_ci95_tb = tb_ngay * 0.2
+        else:
+            tb_ngay = 0.0
+            tong_7_ngay = 0.0
+            ten_mo_hinh = "Chưa có dữ liệu"
+            do_tin_cay_pct = 0.0
+            bien_do_ci95_tb = 0.0
 
     return (
         round(tong_7_ngay, 2),
@@ -381,16 +391,18 @@ def xay_dung_ke_hoach_bo_sung(
         if _la_don_vi_roi_rac(don_vi):
             ss_goi_y_ai = float(math.ceil(ss_goi_y_ai))
 
-        # 4. Tính Điểm đặt hàng lại (ROP = Nhu cầu TB/ngày * Lead Time + Safety Stock)
+        # 4. Tính Điểm đặt hàng lại (ROP = Nhu cầu TB/ngày * Lead Time + Safety Stock) & kiểm tra hàng đang về
         rop = round(tb_ngay * lead_time + safety_stock, 2)
+        don_dang_xu_ly = _kiem_tra_don_dang_cho_va_phieu_cho_duyet(db, ing.ma_nguyen_lieu, don_vi)
+        hang_dang_ve = round(float(don_dang_xu_ly.get("so_luong_dang_giao_ncc") or 0.0), 2)
+        ton_kha_dung = round(ton_hien_tai + hang_dang_ve, 2)
 
-        # 5. Xác định trạng thái cần đặt hàng và số lượng cần đặt (Mục 6.3 Đặc tả)
-        can_dat = bool(ton_hien_tai <= rop)
+        # 5. Xác định trạng thái cần đặt hàng và số lượng cần đặt (có trừ hàng đang giao để tránh đặt trùng)
+        can_dat = bool(ton_kha_dung <= rop)
         luong_can_tho = 0.0
         if can_dat:
-            # Công thức chuẩn Mục 6.3: max(0, Nhu cầu 7 ngày + Tồn an toàn - Tồn hiện tại)
-            theo_du_bao_7n = tong_7_ngay + safety_stock - ton_hien_tai
-            theo_rop = rop * 1.5 - ton_hien_tai
+            theo_du_bao_7n = tong_7_ngay + safety_stock - ton_kha_dung
+            theo_rop = rop * 1.5 - ton_kha_dung
             luong_can_tho = max(theo_du_bao_7n, theo_rop, 1.0)
 
         so_luong_can_dat, da_lam_tron_moq = _lam_tron_luong_dat_theo_moq_va_don_vi(
@@ -417,6 +429,11 @@ def xay_dung_ke_hoach_bo_sung(
             ten_mo_hinh_ml=ten_mo_hinh,
             tong_du_bao_7ngay=tong_7_ngay,
         )
+        if hang_dang_ve > 0:
+            if not can_dat and ton_hien_tai <= rop:
+                ly_do += f" Đang có {_vn(hang_dang_ve)} {don_vi} trên đường giao nên tạm đủ, chưa cần đặt trùng."
+            else:
+                ly_do += f" (Đã tính trừ {_vn(hang_dang_ve)} {don_vi} hàng đang giao)."
         canh_bao_fefo = _kiem_tra_lo_sap_het_han_fefo(db, ing.ma_nguyen_lieu, don_vi)
         if canh_bao_fefo:
             ly_do += f" [{canh_bao_fefo}]."
@@ -429,6 +446,7 @@ def xay_dung_ke_hoach_bo_sung(
             danh_muc=ing.danh_muc or "",
             don_vi_tinh=don_vi,
             ton_kho_hien_tai=ton_hien_tai,
+            hang_dang_ve=hang_dang_ve,
             nhu_cau_tb_ngay=tb_ngay,
             nhu_cau_du_bao_7ngay=tong_7_ngay,
             mo_hinh_du_bao=ten_mo_hinh,
@@ -537,13 +555,15 @@ def tao_de_xuat_bo_sung_mot_nguyen_lieu(
     mcdm_res = evaluate_suppliers_mcdm(db, ing.ma_nguyen_lieu)
     best_supplier = mcdm_res.nha_cung_cap_toi_uu
 
-    # Chọn nhà cung cấp theo yêu cầu hoặc theo điểm MCDM tối ưu
+    # Chọn nhà cung cấp đang hoạt động theo yêu cầu hoặc theo điểm MCDM tối ưu
     target_supplier_id = yeu_cau.ma_nha_cung_cap or (best_supplier.ma_nha_cung_cap if best_supplier else None)
     quotation = None
     if target_supplier_id:
         quotation = (
             db.query(SupplierQuotation)
+            .join(Supplier, Supplier.ma_nha_cung_cap == SupplierQuotation.ma_nha_cung_cap)
             .filter(
+                Supplier.trang_thai == True,
                 SupplierQuotation.ma_nguyen_lieu == ing.ma_nguyen_lieu,
                 SupplierQuotation.ma_nha_cung_cap == target_supplier_id,
             )
@@ -552,14 +572,24 @@ def tao_de_xuat_bo_sung_mot_nguyen_lieu(
     if not quotation:
         quotation = (
             db.query(SupplierQuotation)
-            .filter(SupplierQuotation.ma_nguyen_lieu == ing.ma_nguyen_lieu)
+            .join(Supplier, Supplier.ma_nha_cung_cap == SupplierQuotation.ma_nha_cung_cap)
+            .filter(
+                Supplier.trang_thai == True,
+                SupplierQuotation.ma_nguyen_lieu == ing.ma_nguyen_lieu,
+            )
             .first()
         )
 
-    supplier_id = quotation.ma_nha_cung_cap if quotation else 1
-    unit_price = float(quotation.don_gia) if quotation else 50000.0
-    moq = float(quotation.so_luong_dat_toi_thieu) if quotation else 1.0
-    lead_time = int(quotation.thoi_gian_giao_hang) if quotation else item_kh.thoi_gian_giao_hang
+    if not quotation:
+        raise ValueError(
+            f"Nguyên liệu '{ing.ten_nguyen_lieu}' chưa có báo giá từ nhà cung cấp đang hoạt động. "
+            "Vui lòng thêm báo giá ở trang Nhà cung cấp trước."
+        )
+
+    supplier_id = quotation.ma_nha_cung_cap
+    unit_price = float(quotation.don_gia)
+    moq = float(quotation.so_luong_dat_toi_thieu or 1.0)
+    lead_time = int(quotation.thoi_gian_giao_hang or item_kh.thoi_gian_giao_hang)
 
     supplier_obj = db.query(Supplier).filter(Supplier.ma_nha_cung_cap == supplier_id).first()
     supplier_name = supplier_obj.ten_nha_cung_cap if supplier_obj else "Nhà cung cấp chuẩn"
@@ -910,7 +940,9 @@ def tool_tao_phieu_de_xuat_mua(
 
         quotation = (
             db.query(SupplierQuotation)
+            .join(Supplier, Supplier.ma_nha_cung_cap == SupplierQuotation.ma_nha_cung_cap)
             .filter(
+                Supplier.trang_thai == True,
                 SupplierQuotation.ma_nguyen_lieu == ing.ma_nguyen_lieu,
                 SupplierQuotation.ma_nha_cung_cap == ma_ncc,
             )
@@ -919,17 +951,20 @@ def tool_tao_phieu_de_xuat_mua(
         if not quotation:
             quotation = (
                 db.query(SupplierQuotation)
-                .filter(SupplierQuotation.ma_nguyen_lieu == ing.ma_nguyen_lieu)
+                .join(Supplier, Supplier.ma_nha_cung_cap == SupplierQuotation.ma_nha_cung_cap)
+                .filter(
+                    Supplier.trang_thai == True,
+                    SupplierQuotation.ma_nguyen_lieu == ing.ma_nguyen_lieu,
+                )
                 .first()
             )
 
-        if quotation:
-            ma_ncc = quotation.ma_nha_cung_cap
-            don_gia = float(quotation.don_gia)
-            moq = float(quotation.so_luong_dat_toi_thieu)
-        else:
-            don_gia = 50000.0
-            moq = 1.0
+        if not quotation:
+            # Bỏ qua nguyên liệu chưa có báo giá NCC đang hoạt động (không bịa NCC #1 / 50.000đ)
+            continue
+        ma_ncc = quotation.ma_nha_cung_cap
+        don_gia = float(quotation.don_gia)
+        moq = float(quotation.so_luong_dat_toi_thieu or 1.0)
 
         raw_val = item.get("so_luong_de_xuat")
         try:
@@ -1480,12 +1515,27 @@ def chay_ai_procurement_agent(
             opt_ncc = ncc_res.get("nha_cung_cap_toi_uu") or {}
             bang_mcdm = ncc_res.get("bang_xep_hang_mcdm") or []
 
-            ma_ncc = int(opt_ncc.get("ma_nha_cung_cap") or 1)
-            ten_ncc = opt_ncc.get("ten_nha_cung_cap") or "Nhà cung cấp chuẩn"
-            don_gia = float(opt_ncc.get("don_gia") or 50000.0)
+            if not opt_ncc or not opt_ncc.get("ma_nha_cung_cap"):
+                tool_logs.append(
+                    BuocGoiToolAgentOut(
+                        buoc=buoc,
+                        ten_tool="lay_bao_gia_nha_cung_cap",
+                        mo_hinh_con=f"MCDM Multi-Criteria Supplier Scoring ({che_do_mcdm})",
+                        tham_so={"ma_nguyen_lieu": ma_nl, "chien_luoc_mcdm": che_do_mcdm},
+                        tom_tat_ket_qua=f"{ten_nl}: Chưa có báo giá từ nhà cung cấp nào đang hoạt động -> bỏ qua lập dòng đề xuất.",
+                    )
+                )
+                dong_phan_tich.append(
+                    f"- **{ten_nl}**: Chưa có báo giá nhà cung cấp — hãy bổ sung báo giá tại trang Nhà cung cấp trước khi đặt hàng."
+                )
+                continue
+
+            ma_ncc = int(opt_ncc["ma_nha_cung_cap"])
+            ten_ncc = opt_ncc.get("ten_nha_cung_cap") or f"NCC #{ma_ncc}"
+            don_gia = float(opt_ncc.get("don_gia") or 0.0)
             lead_time = int(opt_ncc.get("thoi_gian_giao_hang_ngay") or 2)
             moq = float(opt_ncc.get("so_luong_dat_toi_thieu_moq") or 1.0)
-            diem_mcdm = float(opt_ncc.get("diem_tong_hop_mcdm") or 90.0)
+            diem_mcdm = float(opt_ncc.get("diem_tong_hop_mcdm") or 85.0)
 
             tool_logs.append(
                 BuocGoiToolAgentOut(
@@ -1593,7 +1643,12 @@ def chay_ai_procurement_agent(
             )
         )
 
-        if yeu_cau.tao_phieu_de_xuat and danh_sach_mat_hang_de_xuat:
+        should_create = bool(
+            yeu_cau.tao_phieu_de_xuat
+            and danh_sach_mat_hang_de_xuat
+            and (so_duoi_rop > 0 or yeu_cau.ma_nguyen_lieu is not None)
+        )
+        if should_create:
             buoc += 1
             res_phieu = tool_tao_phieu_de_xuat_mua(
                 db=db,
@@ -1619,6 +1674,11 @@ def chay_ai_procurement_agent(
                         f"gồm {created_holder['so_mat_hang']} mặt hàng, tổng tiền {_money(created_holder['tong_tien'])}."
                     ),
                 )
+            )
+        elif yeu_cau.tao_phieu_de_xuat and so_duoi_rop == 0 and yeu_cau.ma_nguyen_lieu is None:
+            dong_phan_tich.insert(
+                0,
+                "**Toàn bộ nguyên liệu hiện đều đủ hàng (trên mức cần đặt thêm hoặc đã có đơn đang giao), nên AI không tạo phiếu đề xuất mua mới.**",
             )
 
         cac_mo_hinh = [

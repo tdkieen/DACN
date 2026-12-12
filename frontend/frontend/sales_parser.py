@@ -21,7 +21,9 @@ _SHIFT_WORDS = {"sang": "SANG", "trua": "CHIEU", "chieu": "CHIEU", "toi": "TOI",
 _SHIFT_RE = re.compile(r"\b(?:ca|buoi)?\s*(sang|trua|chieu|toi|dem)\b")
 # số (có thể có phần thập phân) + đơn vị tùy chọn + tên món (chữ và khoảng trắng)
 _ITEM_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:ly|coc|phan|cai|chai|x)?\s+([a-z][a-z ]*)")
-_STOP_WORDS = {"ban", "duoc", "da", "het", "khoang", "tong", "cong", "voi", "them", "nua", "hom", "nay", "va"}
+_LEADING_STOP_WORDS = {"ban", "duoc", "da", "het", "khoang", "tong", "cong", "voi", "them", "nua", "hom", "nay", "va"}
+# Không bỏ "da" (đá) ở cuối tên món để giữ nguyên "cà phê đen đá", "cà phê sữa đá", "bạc xỉu đá"
+_TRAILING_STOP_WORDS = {"ban", "duoc", "het", "khoang", "tong", "cong", "voi", "them", "nua", "hom", "nay", "va"}
 
 
 def normalize(text: str) -> str:
@@ -40,9 +42,9 @@ def shift_now(now: datetime | None = None) -> str:
 def _clean_name(raw: str) -> str:
     words = [w for w in raw.split() if w]
     # bỏ từ thừa ở đầu và cuối ("ban 30 bac xiu ca sang" -> "bac xiu")
-    while words and (words[-1] in _STOP_WORDS or words[-1] in _SHIFT_WORDS or words[-1] in ("ca", "buoi")):
+    while words and (words[-1] in _TRAILING_STOP_WORDS or words[-1] in _SHIFT_WORDS or words[-1] in ("ca", "buoi")):
         words.pop()
-    while words and words[0] in _STOP_WORDS:
+    while words and words[0] in _LEADING_STOP_WORDS:
         words.pop(0)
     # cắt ở từ nối "va"
     if "va" in words:

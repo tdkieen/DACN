@@ -8,9 +8,9 @@ from frontend.components import ui
 from frontend.components.header import layout
 from frontend.state_workflow import OrderState as S
 
-# Tổng các cột % < 100 để chừa chỗ cho cột nút "Nhận hàng" rộng cố định
-COLS = [("Mã đơn", "10%"), ("Phiếu gốc", "11%"), ("Nhà cung cấp", "17%"), ("Mặt hàng", "17%"), ("Dự kiến giao", "10%"), ("Tổng tiền", "11%"), ("Trạng thái", "12%")]
-ACTION_W = "112px"
+# Tổng các cột % < 100 để chừa chỗ cho cột thao tác rộng cố định
+COLS = [("Mã đơn", "9.5%"), ("Phiếu gốc", "10.5%"), ("Nhà cung cấp", "16.5%"), ("Mặt hàng", "15%"), ("Dự kiến giao", "9.5%"), ("Tổng tiền", "10.5%"), ("Trạng thái", "10.5%")]
+ACTION_W = "196px"
 
 
 def filter_tab(value: str, label: str) -> rx.Component:
@@ -43,12 +43,54 @@ def order_row(r: rx.Var) -> rx.Component:
             ),
             COLS[1][1],
         ),
-        ui.cell(r["supplier"], COLS[2][1], font_size="13px", padding_right="10px"),
+        ui.cell(
+            rx.vstack(
+                rx.text(r["supplier"], font_size="13px", font_weight="500", color=t.INK),
+                rx.cond(
+                    r["supplier_phone"] != "",
+                    rx.text("☎ " + r["supplier_phone"].to(str), font_size="11px", color=t.MUTED),
+                    rx.fragment(),
+                ),
+                spacing="0",
+                gap="2px",
+                align_items="start",
+            ),
+            COLS[2][1],
+            padding_right="10px",
+        ),
         ui.cell(r["items"], COLS[3][1], font_size="12.5px", color=t.TEXT, padding_right="10px"),
         ui.cell(r["due"], COLS[4][1], font_size="12.5px", color=rx.cond(r["status"] == "QUA_HAN", t.DANGER, t.TEXT)),
         ui.cell(r["total_fmt"], COLS[5][1], font_size="13px", font_weight="600"),
         ui.cell(ui.pill(r["status_label"], tone=r["tone"], border_radius="4px", font_size="11px"), COLS[6][1]),
-        rx.box(
+        rx.hstack(
+            rx.tooltip(
+                rx.icon_button(
+                    rx.icon("copy", size=14),
+                    variant="soft",
+                    color_scheme="gray",
+                    size="2",
+                    cursor="pointer",
+                    on_click=S.copy_order_message(r["id"]),
+                    aria_label="Sao chép tin nhắn đặt hàng gửi Zalo/SMS",
+                ),
+                content="Sao chép tin nhắn đặt hàng (Zalo/SMS)",
+            ),
+            rx.cond(
+                r["can_mark_shipping"].to(bool) & S.can_receive,
+                rx.tooltip(
+                    rx.icon_button(
+                        rx.icon("truck", size=14),
+                        variant="soft",
+                        color_scheme="blue",
+                        size="2",
+                        cursor="pointer",
+                        on_click=S.mark_order_shipping(r["id"]),
+                        aria_label="Đánh dấu đang giao hàng",
+                    ),
+                    content="Đánh dấu NCC đang giao hàng",
+                ),
+                rx.fragment(),
+            ),
             rx.cond(
                 r["can_receive"].to(bool) & S.can_receive,
                 rx.button(
@@ -60,19 +102,37 @@ def order_row(r: rx.Var) -> rx.Component:
                     height="32px",
                     padding="0 10px",
                     border_radius=t.RADIUS_SM,
-                    font_size="12.5px",
+                    font_size="12px",
                     font_weight="600",
                     cursor="pointer",
                     _hover={"background": t.PRIMARY_HOVER},
                 ),
                 rx.fragment(),
             ),
+            rx.cond(
+                r["can_cancel"].to(bool) & S.can_receive,
+                rx.tooltip(
+                    rx.icon_button(
+                        rx.icon("x", size=14),
+                        variant="ghost",
+                        color_scheme="red",
+                        size="2",
+                        cursor="pointer",
+                        on_click=S.ask_cancel_order(r["id"], r["code"]),
+                        aria_label="Hủy đơn mua hàng",
+                    ),
+                    content="Hủy đơn mua hàng",
+                ),
+                rx.fragment(),
+            ),
             width=ACTION_W,
             flex_shrink="0",
-            display="flex",
-            justify_content="flex-end",
+            justify="end",
+            align="center",
+            gap="6px",
+            spacing="0",
         ),
-        height="56px",
+        height="58px",
         background=rx.cond(r["status"] == "QUA_HAN", t.DANGER_SOFT, "transparent"),
     )
 
@@ -213,6 +273,34 @@ def table_body() -> rx.Component:
     )
 
 
+def cancel_order_dialog() -> rx.Component:
+    return rx.alert_dialog.root(
+        rx.alert_dialog.content(
+            rx.alert_dialog.title("Hủy đơn mua hàng " + S.cancel_order_code + "?"),
+            rx.alert_dialog.description(
+                "Đơn đã hủy không thể nhập kho hoặc mở lại. Nếu vẫn cần nhập hàng, bạn sẽ tạo phiếu đề xuất mới.",
+                font_size="14px",
+            ),
+            rx.hstack(
+                rx.alert_dialog.cancel(ui.secondary_button("Quay lại")),
+                rx.alert_dialog.action(
+                    ui.primary_button(
+                        "Xác nhận hủy đơn",
+                        background=t.DANGER,
+                        _hover={"background": "#912018"},
+                        on_click=S.confirm_cancel_order,
+                    )
+                ),
+                justify="end",
+                gap="10px",
+                margin_top="20px",
+            ),
+        ),
+        open=S.cancel_order_id > 0,
+        on_open_change=S.close_cancel_order,
+    )
+
+
 def purchase_orders_page() -> rx.Component:
     return layout(
         rx.vstack(
@@ -263,6 +351,7 @@ def purchase_orders_page() -> rx.Component:
             ),
             e2e_strip(),
             receive_dialog(),
+            cancel_order_dialog(),
             spacing="0",
             width="100%",
         ),

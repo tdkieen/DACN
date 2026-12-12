@@ -18,18 +18,20 @@ STATUS_OPTIONS = [
     ("CHAM_NGUONG", "Chạm ngưỡng"),
     ("AN_TOAN", "Đủ hàng"),
     ("TON_DU", "Tồn dư"),
+    ("NGUNG_DUNG", "Ngừng dùng"),
 ]
 
 ROP_COLS = [("Nguyên liệu", "25%"), ("Tồn hiện tại", "13%"), ("term:safety_stock", "13%"), ("term:rop", "14%"), ("Cần đặt", "10%"), ("Trạng thái", "12%"), ("Thao tác", "13%")]
 
 TX_TYPES = [("NHAP", "Nhập kho"), ("XUAT_BAN", "Xuất bán"), ("HAO_HUT", "Hao hụt"), ("KIEM_KE", "Kiểm kê")]
+TX_FILTER_OPTIONS = [("ALL", "Tất cả loại giao dịch"), *TX_TYPES]
 
 
 def ingredient_row(r: rx.Var) -> rx.Component:
     return ui.table_row(
         ui.cell(
             rx.vstack(
-                rx.text(r["ten_nguyen_lieu"], font_size="14px", font_weight="600", color=t.INK),
+                rx.text(r["ten_nguyen_lieu"], font_size="14px", font_weight="600", color=rx.cond(r["active"], t.INK, t.SUBTLE)),
                 rx.text("#" + r["ma"].to(str) + " · Dự báo 7 ngày: " + r["du_bao_fmt"].to(str) + " · Mức cần đặt thêm: " + r["rop_fmt"].to(str), font_size="11px", color=t.MUTED),
                 spacing="0",
                 gap="2px",
@@ -43,16 +45,29 @@ def ingredient_row(r: rx.Var) -> rx.Component:
         ui.cell(r["an_toan_fmt"], ING_COLS[3][1], color=t.TEXT),
         ui.cell(ui.pill(r["status_label"], tone=r["tone"], border_radius="4px"), ING_COLS[4][1]),
         ui.cell(
-            rx.hstack(
-                rx.text("Sửa", color=t.PRIMARY, cursor="pointer", on_click=State.open_edit_ingredient(r["ma_nguyen_lieu"])),
-                rx.text("·", color=t.SUBTLE),
-                rx.text("Xóa", color=t.DANGER, cursor="pointer", on_click=State.ask_delete_ingredient(r["ma_nguyen_lieu"], r["ten_nguyen_lieu"])),
-                font_size="14px",
-                gap="10px",
-                spacing="0",
+            rx.cond(
+                r["active"],
+                rx.hstack(
+                    rx.text("Sửa", color=t.PRIMARY, cursor="pointer", on_click=State.open_edit_ingredient(r["ma_nguyen_lieu"])),
+                    rx.text("·", color=t.SUBTLE),
+                    rx.text("Ngừng dùng", color=t.DANGER, cursor="pointer", on_click=State.ask_delete_ingredient(r["ma_nguyen_lieu"], r["ten_nguyen_lieu"])),
+                    font_size="13.5px",
+                    gap="8px",
+                    spacing="0",
+                    wrap="wrap",
+                ),
+                rx.text(
+                    "Dùng lại",
+                    font_size="13.5px",
+                    font_weight="600",
+                    color=t.SUCCESS,
+                    cursor="pointer",
+                    on_click=State.restore_ingredient(r["ma_nguyen_lieu"], r["ten_nguyen_lieu"]),
+                ),
             ),
             ING_COLS[5][1],
         ),
+        opacity=rx.cond(r["active"], "1", "0.75"),
     )
 
 
@@ -94,8 +109,14 @@ def ingredient_panel() -> rx.Component:
                 on_change=State.set_status_filter,
                 size="2",
             ),
+            rx.checkbox(
+                "Hiện cả nguyên liệu ngừng dùng",
+                checked=State.ingredient_show_inactive,
+                on_change=State.toggle_show_inactive_ingredients,
+                size="2",
+            ),
             rx.spacer(),
-            ui.secondary_button("Nhập / xuất kho", on_click=State.open_tx_dialog, width="210px", justify_content="flex-start"),
+            ui.secondary_button("Nhập / xuất / kiểm kê", on_click=State.open_tx_dialog, width="210px", justify_content="flex-start"),
             width="100%",
             align="center",
             gap="16px",
@@ -156,7 +177,15 @@ def rop_row(r: rx.Var) -> rx.Component:
         ui.cell(r["need"], ROP_COLS[4][1], font_weight="700", color=rx.cond(r["can_dat"], t.PRIMARY, t.SUBTLE)),
         ui.cell(ui.pill(r["status"], tone=r["tone"], border_radius="4px"), ROP_COLS[5][1]),
         ui.cell(
-            rx.cond(r["can_dat"], rop.create_proposal_button(r, compact=True), rx.text("Chưa cần đặt", font_size="12px", color=t.SUBTLE)),
+            rx.cond(
+                r["can_dat"],
+                rx.cond(
+                    r["has_ncc"],
+                    rop.create_proposal_button(r, compact=True),
+                    ui.text_link("Thêm báo giá →", href="/suppliers", font_size="12px", color=t.WARNING),
+                ),
+                rx.text("Chưa cần đặt", font_size="12px", color=t.SUBTLE),
+            ),
             ROP_COLS[6][1],
         ),
         height="64px",
@@ -251,8 +280,22 @@ def batch_row(b: rx.Var) -> rx.Component:
 def batch_panel() -> rx.Component:
     return ui.card(
         rx.hstack(
+            rx.input(
+                rx.input.slot(rx.icon("search", size=15, color=t.SUBTLE)),
+                placeholder="Tìm tên nguyên liệu hoặc mã lô...",
+                value=State.batch_search,
+                on_change=State.set_batch_search,
+                width=["100%", "280px"],
+                height="38px",
+            ),
             rx.checkbox(
-                "Chỉ hiển thị lô sắp hết hạn hoặc đã quá hạn",
+                "Chỉ hiện lô còn tồn",
+                checked=State.only_active_batches,
+                on_change=State.toggle_active_batches,
+                size="2",
+            ),
+            rx.checkbox(
+                "Sắp / đã hết hạn",
                 checked=State.only_expiring_batches,
                 on_change=State.toggle_expiring_batches,
                 size="2",
@@ -261,12 +304,14 @@ def batch_panel() -> rx.Component:
             ui.pill(State.batch_rows.length().to_string() + " lô hàng", tone="neutral", border_radius="4px"),
             width="100%",
             align="center",
+            gap="14px",
+            wrap="wrap",
             margin_bottom="18px",
         ),
         rx.box(
             rx.box(
                 ui.table_header(BATCH_COLS),
-                rx.cond(State.batch_rows.length() > 0, rx.foreach(State.batch_rows, batch_row), ui.empty_state("Không có lô hàng.")),
+                rx.cond(State.batch_rows.length() > 0, rx.foreach(State.batch_rows, batch_row), ui.empty_state("Không có lô hàng phù hợp bộ lọc.")),
                 min_width="760px",
             ),
             overflow_x="auto",
@@ -290,13 +335,37 @@ def tx_row(r: rx.Var, cols) -> rx.Component:
 
 def transaction_panel() -> rx.Component:
     return ui.card(
+        rx.hstack(
+            rx.input(
+                rx.input.slot(rx.icon("search", size=15, color=t.SUBTLE)),
+                placeholder="Tìm nguyên liệu, mã tham chiếu, ghi chú...",
+                value=State.tx_search,
+                on_change=State.set_tx_search,
+                width=["100%", "320px"],
+                height="38px",
+            ),
+            rx.select.root(
+                rx.select.trigger(width="200px", height="38px"),
+                rx.select.content(*[rx.select.item(label, value=v) for v, label in TX_FILTER_OPTIONS]),
+                value=State.tx_type_filter,
+                on_change=State.set_tx_type_filter,
+                size="2",
+            ),
+            rx.spacer(),
+            ui.pill(State.transaction_rows.length().to_string() + " giao dịch", tone="neutral", border_radius="4px"),
+            width="100%",
+            align="center",
+            gap="14px",
+            wrap="wrap",
+            margin_bottom="16px",
+        ),
         rx.box(
             rx.box(
                 ui.table_header(TX_COLS),
                 rx.cond(
                     State.transaction_rows.length() > 0,
                     rx.foreach(State.transaction_rows, lambda r: tx_row(r, TX_COLS)),
-                    ui.empty_state("Chưa có giao dịch kho."),
+                    ui.empty_state("Không có giao dịch kho phù hợp bộ lọc."),
                 ),
                 min_width="760px",
             ),
@@ -647,9 +716,14 @@ def ingredient_dialog() -> rx.Component:
                     width="100%",
                 ),
                 rx.cond(
-                    is_restock,
+                    is_restock | ((State.ing_edit_id == 0) & State.ing_has_initial_stock),
                     rx.vstack(
-                        rx.text("Ngày hết hạn của lô nhập thêm", font_size="13px", font_weight="500", color=t.INK),
+                        rx.text(
+                            rx.cond(is_restock, "Ngày hết hạn của lô nhập thêm", "Ngày hết hạn của lô tồn đầu kỳ"),
+                            font_size="13px",
+                            font_weight="500",
+                            color=t.INK,
+                        ),
                         rx.input(
                             type="date",
                             value=State.ing_form["han_su_dung"],
@@ -657,7 +731,11 @@ def ingredient_dialog() -> rx.Component:
                             width="100%",
                             aria_label="Ngày hết hạn",
                         ),
-                        rx.text("Đã gợi ý sẵn theo loại nguyên liệu, sửa lại theo ngày in trên bao bì.", font_size="12px", color=t.MUTED),
+                        rx.text(
+                            "Hệ thống tự tạo lô hàng theo hạn sử dụng này để cảnh báo hết hạn (FEFO). Sửa lại theo ngày in trên bao bì.",
+                            font_size="12px",
+                            color=t.MUTED,
+                        ),
                         spacing="1",
                         width="100%",
                     ),
@@ -709,7 +787,12 @@ def tx_dialog() -> rx.Component:
     return rx.dialog.root(
         rx.dialog.content(
             rx.dialog.title("Nhập / xuất kho"),
-            rx.dialog.description(rx.hstack(rx.text("Nhập kho tạo lô mới có hạn sử dụng. Xuất bán và hao hụt tự trừ lô hết hạn trước, dùng trước.", font_size="13px", color=t.MUTED), ui.info_tip("fefo"), align="center", gap="6px", spacing="0"), margin_bottom="12px"),
+            rx.dialog.description(
+                "Nhập kho tạo lô mới có hạn sử dụng. Xuất bán và hao hụt tự trừ lô hết hạn trước, dùng trước (FEFO).",
+                font_size="13px",
+                color=t.MUTED,
+                margin_bottom="12px",
+            ),
             rx.vstack(
                 rx.text("Nguyên liệu", font_size="13px", font_weight="500"),
                 rx.select.root(
@@ -717,6 +800,11 @@ def tx_dialog() -> rx.Component:
                     rx.select.content(rx.foreach(State.ingredient_options, lambda o: rx.select.item(o["label"], value=o["value"]))),
                     value=State.tx_form["ma_nguyen_lieu"],
                     on_change=lambda v: State.set_tx_field("ma_nguyen_lieu", v),
+                ),
+                rx.cond(
+                    State.tx_stock_hint != "",
+                    rx.text(State.tx_stock_hint, font_size="12px", color=t.PRIMARY, font_weight="500"),
+                    rx.fragment(),
                 ),
                 rx.grid(
                     rx.vstack(
@@ -730,13 +818,38 @@ def tx_dialog() -> rx.Component:
                         spacing="1",
                     ),
                     rx.vstack(
-                        rx.text("Số lượng", font_size="13px", font_weight="500"),
-                        rx.input(value=State.tx_form["so_luong"], on_change=lambda v: State.set_tx_field("so_luong", v), placeholder="VD: 2,5", width="100%"),
+                        rx.text(
+                            rx.cond(State.tx_form["loai_giao_dich"] == "KIEM_KE", "Tồn thực tế sau kiểm kê", "Số lượng"),
+                            font_size="13px",
+                            font_weight="500",
+                        ),
+                        rx.input(
+                            value=State.tx_form["so_luong"],
+                            on_change=lambda v: State.set_tx_field("so_luong", v),
+                            placeholder=rx.cond(State.tx_form["loai_giao_dich"] == "KIEM_KE", "VD: 0 hoặc 12,5", "VD: 2,5"),
+                            width="100%",
+                        ),
                         spacing="1",
                     ),
                     columns="2",
                     gap="12px",
                     width="100%",
+                ),
+                rx.cond(
+                    State.tx_form["loai_giao_dich"] == "KIEM_KE",
+                    rx.box(
+                        rx.text(
+                            "Kiểm kê sẽ cập nhật tồn kho về đúng số lượng thực đếm bạn nhập (nhập 0 nếu kho đã hết) và tự động đồng bộ lại số dư các lô hàng.",
+                            font_size="12px",
+                            color=t.INFO,
+                        ),
+                        background=t.INFO_SOFT,
+                        border=f"1px solid {t.INFO_BORDER}",
+                        border_radius=t.RADIUS_SM,
+                        padding="8px 10px",
+                        width="100%",
+                    ),
+                    rx.fragment(),
                 ),
                 rx.cond(
                     State.tx_form["loai_giao_dich"] == "NHAP",

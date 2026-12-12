@@ -234,7 +234,7 @@ def cell(content, width: str, **props) -> rx.Component:
     return rx.text(content, width=width, flex_shrink="0", **style)
 
 
-def underline_tabs(items: list[tuple[str, str]], active, on_select, gap: str = "70px", **props) -> rx.Component:
+def underline_tabs(items: list[tuple[str, str]], active, on_select, gap: str = "36px", **props) -> rx.Component:
     """Thanh tab gạch chân (Nguyên liệu / Lô hàng / Giao dịch kho...). items = [(giá trị, nhãn)]."""
     return rx.hstack(
         *[
@@ -244,11 +244,12 @@ def underline_tabs(items: list[tuple[str, str]], active, on_select, gap: str = "
                     font_size="15px",
                     font_weight=rx.cond(active == value, "700", "500"),
                     color=rx.cond(active == value, t.INK, t.MUTED),
+                    white_space="nowrap",
                 ),
-                padding="8px 3px 18px 3px",
+                padding="8px 3px 16px 3px",
                 border_bottom="3px solid",
                 border_color=rx.cond(active == value, t.NAVY, "transparent"),
-                margin_bottom="-1px",
+                flex_shrink="0",
                 cursor="pointer",
                 on_click=on_select(value),
             )
@@ -259,6 +260,7 @@ def underline_tabs(items: list[tuple[str, str]], active, on_select, gap: str = "
         gap=gap,
         border_bottom=f"1px solid {t.BORDER}",
         overflow_x="auto",
+        overflow_y="hidden",
         **props,
     )
 

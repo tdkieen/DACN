@@ -82,31 +82,64 @@ def sidebar(active_page: str = "dashboard") -> rx.Component:
             gap="11px",
             padding="27px 24px 0 24px",
         ),
-        # Không gian làm việc
-        rx.text("KHÔNG GIAN LÀM VIỆC", font_size="10px", font_weight="600", color=t.NAVY_MUTED, letter_spacing="0.04em", padding="42px 24px 12px 24px"),
-        rx.box(
-            rx.hstack(
-                rx.vstack(
-                    rx.text(State.store_title, font_size="12px", font_weight="600", color="#FFFFFF", white_space="nowrap", overflow="hidden", text_overflow="ellipsis", max_width="150px"),
-                    rx.text(State.store_address, font_size="10.5px", color=t.NAVY_MUTED, white_space="nowrap", overflow="hidden", text_overflow="ellipsis", max_width="150px"),
-                    spacing="0",
-                    gap="5px",
-                    align_items="start",
+        # Thông tin nhà hàng / quán hiện tại (hệ thống vận hành cho 1 nhà hàng duy nhất)
+        rx.text("NHÀ HÀNG / QUÁN", font_size="10px", font_weight="600", color=t.NAVY_MUTED, letter_spacing="0.04em", padding="38px 24px 12px 24px"),
+        rx.cond(
+            State.allowed_pages.contains("/settings"),
+            rx.tooltip(
+                rx.link(
+                    rx.hstack(
+                        rx.vstack(
+                            rx.text(State.store_title, font_size="12px", font_weight="600", color="#FFFFFF", white_space="nowrap", overflow="hidden", text_overflow="ellipsis", max_width="150px"),
+                            rx.text(State.store_subtitle, font_size="10.5px", color=t.NAVY_MUTED, white_space="nowrap", overflow="hidden", text_overflow="ellipsis", max_width="150px"),
+                            spacing="0",
+                            gap="5px",
+                            align_items="start",
+                        ),
+                        rx.spacer(),
+                        rx.icon("store", size=15, color=t.NAVY_MUTED),
+                        align="center",
+                        width="100%",
+                    ),
+                    href="/settings",
+                    underline="none",
+                    margin_x="16px",
+                    padding="10px 13px",
+                    min_height="64px",
+                    display="flex",
+                    align_items="center",
+                    border_radius="10px",
+                    background=t.NAVY_2,
+                    border=f"1px solid {t.NAVY_3}",
+                    width="196px",
+                    _hover={"border_color": t.PRIMARY},
                 ),
-                rx.spacer(),
-                rx.icon("chevrons-up-down", size=14, color=t.NAVY_MUTED),
-                align="center",
-                width="100%",
+                content="Cập nhật thông tin nhà hàng",
             ),
-            margin_x="16px",
-            padding="10px 13px",
-            min_height="64px",
-            display="flex",
-            align_items="center",
-            border_radius="10px",
-            background=t.NAVY_2,
-            border=f"1px solid {t.NAVY_3}",
-            width="196px",
+            rx.box(
+                rx.hstack(
+                    rx.vstack(
+                        rx.text(State.store_title, font_size="12px", font_weight="600", color="#FFFFFF", white_space="nowrap", overflow="hidden", text_overflow="ellipsis", max_width="150px"),
+                        rx.text(State.store_subtitle, font_size="10.5px", color=t.NAVY_MUTED, white_space="nowrap", overflow="hidden", text_overflow="ellipsis", max_width="150px"),
+                        spacing="0",
+                        gap="5px",
+                        align_items="start",
+                    ),
+                    rx.spacer(),
+                    rx.icon("store", size=15, color=t.NAVY_MUTED),
+                    align="center",
+                    width="100%",
+                ),
+                margin_x="16px",
+                padding="10px 13px",
+                min_height="64px",
+                display="flex",
+                align_items="center",
+                border_radius="10px",
+                background=t.NAVY_2,
+                border=f"1px solid {t.NAVY_3}",
+                width="196px",
+            ),
         ),
         # Menu
         rx.text("VẬN HÀNH", font_size="10px", font_weight="600", color=t.NAVY_MUTED, letter_spacing="0.04em", padding="26px 24px 12px 24px"),
@@ -179,12 +212,22 @@ def sidebar(active_page: str = "dashboard") -> rx.Component:
 
 
 def mobile_nav_menu() -> rx.Component:
-    """Menu thả xuống thay cho sidebar trên màn hình nhỏ."""
+    """Menu thả xuống thay cho sidebar trên màn hình nhỏ (kèm thông tin tài khoản và Đăng xuất)."""
     return rx.menu.root(
         rx.menu.trigger(
             rx.icon_button(rx.icon("menu", size=18), variant="ghost", color=t.INK, cursor="pointer", aria_label="Mở menu"),
         ),
         rx.menu.content(
+            rx.menu.item(
+                rx.vstack(
+                    rx.text(State.display_name, font_size="13px", font_weight="600", color=t.INK),
+                    rx.text(State.role_label, font_size="11px", color=t.MUTED),
+                    spacing="0",
+                    align_items="start",
+                ),
+                disabled=True,
+            ),
+            rx.menu.separator(),
             *[
                 rx.cond(
                     State.allowed_pages.contains(href),
@@ -193,5 +236,16 @@ def mobile_nav_menu() -> rx.Component:
                 )
                 for _, label, icon, href in NAV_ITEMS
             ],
+            rx.cond(
+                State.auth_enabled,
+                rx.fragment(
+                    rx.menu.separator(),
+                    rx.menu.item(
+                        rx.hstack(rx.icon("log-out", size=16, color=t.DANGER), rx.text("Đăng xuất", color=t.DANGER, font_weight="600"), align="center"),
+                        on_click=State.logout,
+                    ),
+                ),
+                rx.fragment(),
+            ),
         ),
     )

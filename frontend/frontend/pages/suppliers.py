@@ -7,7 +7,7 @@ from frontend.components import rop, ui
 from frontend.components.header import layout
 from frontend.state import State
 
-DIR_COLS = [("Nhà cung cấp", "27%"), ("Người liên hệ", "15%"), ("Điện thoại", "12%"), ("Giao hàng", "10%"), ("Uy tín", "9%"), ("Báo giá", "20%"), ("Thao tác", "7%")]
+DIR_COLS = [("Nhà cung cấp", "23%"), ("Người liên hệ", "14%"), ("Điện thoại", "12%"), ("Giao hàng", "9%"), ("Uy tín", "9%"), ("Báo giá", "20%"), ("Thao tác", "13%")]
 
 
 def quote_filters() -> rx.Component:
@@ -296,7 +296,22 @@ def directory_row(s: rx.Var) -> rx.Component:
             padding_right="8px",
         ),
         ui.cell(
-            rx.text("Sửa", font_size="14px", color=t.PRIMARY, cursor="pointer", on_click=State.open_edit_supplier(s["id"])),
+            rx.hstack(
+                rx.text("Sửa", font_size="13.5px", color=t.PRIMARY, cursor="pointer", on_click=State.open_edit_supplier(s["id"])),
+                rx.cond(
+                    State.can_manage_store,
+                    rx.hstack(
+                        rx.text("·", color=t.SUBTLE),
+                        rx.text("Ngừng", font_size="13.5px", color=t.DANGER, cursor="pointer", on_click=State.ask_delete_supplier(s["id"], s["name"])),
+                        gap="6px",
+                        spacing="0",
+                    ),
+                    rx.fragment(),
+                ),
+                gap="6px",
+                spacing="0",
+                wrap="wrap",
+            ),
             DIR_COLS[6][1],
         ),
         height="60px",
@@ -305,6 +320,23 @@ def directory_row(s: rx.Var) -> rx.Component:
 
 def directory_tab() -> rx.Component:
     return ui.card(
+        rx.hstack(
+            rx.input(
+                rx.input.slot(rx.icon("search", size=16, color=t.SUBTLE)),
+                placeholder="Tìm nhà cung cấp, người liên hệ, SĐT hoặc nguyên liệu...",
+                value=State.supplier_search,
+                on_change=State.set_supplier_search,
+                width=["100%", "360px"],
+                height="40px",
+            ),
+            rx.spacer(),
+            ui.pill(State.supplier_rows.length().to_string() + " nhà cung cấp", tone="neutral", border_radius="4px"),
+            width="100%",
+            align="center",
+            gap="12px",
+            wrap="wrap",
+            margin_bottom="16px",
+        ),
         rx.cond(
             State.suppliers_without_quote > 0,
             rx.hstack(
@@ -374,10 +406,13 @@ def quote_row(q: rx.Var) -> rx.Component:
             aria_label="Mua tối thiểu",
             width="100%",
         ),
-        rx.cond(
-            q["locked"] == "1",
-            rx.box(),
-            rx.icon_button(rx.icon("x", size=14), variant="ghost", color=t.MUTED, on_click=State.remove_supplier_quote(idx), aria_label="Xóa dòng báo giá", cursor="pointer"),
+        rx.icon_button(
+            rx.icon("x", size=14),
+            variant="ghost",
+            color=t.MUTED,
+            on_click=State.remove_supplier_quote(idx),
+            aria_label="Xóa dòng báo giá",
+            cursor="pointer",
         ),
         grid_template_columns=QUOTE_COLS,
         gap="8px",
@@ -450,6 +485,34 @@ def supplier_dialog() -> rx.Component:
     )
 
 
+def delete_supplier_dialog() -> rx.Component:
+    return rx.alert_dialog.root(
+        rx.alert_dialog.content(
+            rx.alert_dialog.title("Ngừng hợp tác với nhà cung cấp?"),
+            rx.alert_dialog.description(
+                "“" + State.supplier_delete_name + "” sẽ bị ẩn khỏi danh bạ và không còn được đưa vào so sánh MCDM hay đề xuất AI. Lịch sử đơn hàng cũ vẫn được giữ lại.",
+                font_size="14px",
+            ),
+            rx.hstack(
+                rx.alert_dialog.cancel(ui.secondary_button("Hủy")),
+                rx.alert_dialog.action(
+                    ui.primary_button(
+                        "Ngừng hợp tác",
+                        background=t.DANGER,
+                        _hover={"background": "#912018"},
+                        on_click=State.confirm_delete_supplier,
+                    )
+                ),
+                justify="end",
+                gap="10px",
+                margin_top="20px",
+            ),
+        ),
+        open=State.supplier_delete_id > 0,
+        on_open_change=State.cancel_delete_supplier,
+    )
+
+
 def suppliers_page() -> rx.Component:
     return layout(
         rx.vstack(
@@ -471,6 +534,7 @@ def suppliers_page() -> rx.Component:
                 comparison_tab(),
             ),
             supplier_dialog(),
+            delete_supplier_dialog(),
             spacing="0",
             width="100%",
         ),

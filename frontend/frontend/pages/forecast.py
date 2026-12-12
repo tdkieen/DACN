@@ -100,7 +100,20 @@ def chart_card() -> rx.Component:
         ),
         rx.cond(
             State.forecast_is_estimate,
-            rx.text("Nguyên liệu này chưa có dự báo từ mô hình, đang hiển thị số ước tính tạm.", font_size="12px", color=t.WARNING, margin_top="4px"),
+            rx.text(
+                rx.cond(
+                    State.forecast_method == "Chưa có dữ liệu",
+                    "Nguyên liệu mới chưa có lịch sử bán hàng và chưa gắn số ly ước lượng ở mục bên dưới.",
+                    rx.cond(
+                        State.forecast_mode == "KET_HOP",
+                        "Đang kết hợp dữ liệu bán hàng thật gần đây với số ly ước lượng của quán.",
+                        "Đang dự báo từ số ly ước lượng mỗi ngày (sẽ tự chuyển sang học máy khi đủ dữ liệu).",
+                    ),
+                ),
+                font_size="12px",
+                color=t.WARNING,
+                margin_top="4px",
+            ),
             rx.fragment(),
         ),
         padding="19px 22px",
@@ -282,7 +295,21 @@ def forecast_page() -> rx.Component:
             ui.page_title(
                 "Dự báo nhu cầu",
                 "Ước tính nhu cầu nguyên liệu cho 7 ngày tiếp theo.",
-                ui.primary_button("Xuất báo cáo", on_click=State.export_forecast, width="180px", justify_content="flex-start"),
+                rx.hstack(
+                    rx.cond(
+                        State.can_manage_store,
+                        ui.secondary_button(
+                            rx.cond(State.forecast_training, "Đang huấn luyện…", "Cập nhật dự báo AI"),
+                            icon="refresh-cw",
+                            on_click=State.retrain_forecast,
+                            disabled=State.forecast_training,
+                        ),
+                        rx.fragment(),
+                    ),
+                    ui.primary_button("Xuất báo cáo", icon="download", on_click=State.export_forecast),
+                    gap="10px",
+                    wrap="wrap",
+                ),
             ),
             mode_card(),
             filters(),

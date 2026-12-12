@@ -23,6 +23,7 @@ class BatchOut(BaseModel):
     don_gia_nhap: float
     ngay_nhap_kho: Optional[datetime] = None
     ten_nguyen_lieu: Optional[str] = None
+    don_vi_tinh: Optional[str] = None
     so_ngay_con_han: Optional[int] = None
     canh_bao_het_han: bool = False
 

@@ -174,11 +174,45 @@ from app.schemas.inventory import (
 )
 
 
-def compute_ingredient_metrics(db: Session, ingredient: Ingredient) -> Tuple[str, float, float, float, Optional[str]]:
+def get_incoming_stock_map(db: Session) -> dict[int, float]:
+    """Tổng số lượng hàng đang trên đường về theo từng nguyên liệu (từ các đơn mua hàng DA_GUI_NCC / DANG_GIAO)."""
+    from app.models.proposal import ProposalDetail, PurchaseOrder
+
+    active_orders = (
+        db.query(PurchaseOrder)
+        .filter(PurchaseOrder.trang_thai.in_(["DA_GUI_NCC", "DANG_GIAO"]))
+        .all()
+    )
+    incoming: dict[int, float] = {}
+    for o in active_orders:
+        if o.ma_phieu_de_xuat is None:
+            continue
+        lines = (
+            db.query(ProposalDetail)
+            .filter(
+                ProposalDetail.ma_phieu_de_xuat == o.ma_phieu_de_xuat,
+                ProposalDetail.ma_nha_cung_cap == o.ma_nha_cung_cap,
+                ProposalDetail.so_luong_de_xuat > 0,
+            )
+            .all()
+        )
+        for d in lines:
+            incoming[d.ma_nguyen_lieu] = round(
+                incoming.get(d.ma_nguyen_lieu, 0.0) + float(d.so_luong_de_xuat or 0.0), 3
+            )
+    return incoming
+
+
+def compute_ingredient_metrics(
+    db: Session,
+    ingredient: Ingredient,
+    incoming_qty: float = 0.0,
+) -> Tuple[str, float, float, float, Optional[str]]:
     """
-    Tính toán ROP và đánh giá tình trạng kho:
+    Tính toán ROP và đánh giá tình trạng kho (có xét hàng đang trên đường về):
     - ROP = (Nhu cầu dự báo TB ngày * Lead Time NCC) + Mức tồn an toàn
-    - Cảnh báo ĐỎ (NGUY_CO_THIEU): Tồn hiện tại <= ROP
+    - Vị thế tồn kho = Tồn hiện tại + Hàng đang về
+    - Cảnh báo ĐỎ (NGUY_CO_THIEU): Vị thế tồn kho <= ROP
     - Cảnh báo VÀNG (TON_DU): Tồn hiện tại > Max Stock hoặc Tồn / Nhu cầu 7 ngày > 3
     - AN TOÀN (AN_TOAN): Nằm trong khoảng an toàn
     """
@@ -189,8 +223,8 @@ def compute_ingredient_metrics(db: Session, ingredient: Ingredient) -> Tuple[str
     ).order_by(DemandForecast.ngay_du_bao.asc()).limit(7).all()
 
     if forecasts:
-        tong_du_bao_7ngay = sum(f.so_luong_du_bao for f in forecasts)
-        nhu_cau_tb_ngay = tong_du_bao_7ngay / len(forecasts)
+        nhu_cau_tb_ngay = sum(float(f.so_luong_du_bao or 0.0) for f in forecasts) / len(forecasts)
+        tong_du_bao_7ngay = nhu_cau_tb_ngay * 7.0
     else:
         latest_forecasts = (
             db.query(DemandForecast)
@@ -200,11 +234,14 @@ def compute_ingredient_metrics(db: Session, ingredient: Ingredient) -> Tuple[str
             .all()
         )
         if latest_forecasts:
-            tong_du_bao_7ngay = sum(f.so_luong_du_bao for f in latest_forecasts)
-            nhu_cau_tb_ngay = tong_du_bao_7ngay / len(latest_forecasts)
+            nhu_cau_tb_ngay = sum(float(f.so_luong_du_bao or 0.0) for f in latest_forecasts) / len(latest_forecasts)
+            tong_du_bao_7ngay = nhu_cau_tb_ngay * 7.0
         else:
-            nhu_cau_tb_ngay = max(ingredient.muc_ton_an_toan * 0.4, 2.0)
-            tong_du_bao_7ngay = nhu_cau_tb_ngay * 7
+            # Nguyên liệu mới chưa có lịch sử dự báo: ưu tiên số ly ước lượng quy đổi BOM, không bịa số tiêu thụ ảo
+            from app.services.dich_vu_du_bao_ai import tinh_uoc_luong_tieu_hao_ngay_tu_bom
+            bom_est = tinh_uoc_luong_tieu_hao_ngay_tu_bom(db).get(ingredient.ma_nguyen_lieu, 0.0)
+            nhu_cau_tb_ngay = float(bom_est) if bom_est > 0 else 0.0
+            tong_du_bao_7ngay = nhu_cau_tb_ngay * 7.0
 
     # Chọn báo giá từ Nhà cung cấp tối ưu theo MCDM (hoặc báo giá đầu tiên nếu chưa có)
     from app.services.supplier_service import evaluate_suppliers_mcdm
@@ -214,26 +251,31 @@ def compute_ingredient_metrics(db: Session, ingredient: Ingredient) -> Tuple[str
     moq = float(best_sup.so_luong_dat_toi_thieu) if best_sup else 1.0
 
     rop = round((nhu_cau_tb_ngay * lead_time) + ingredient.muc_ton_an_toan, 2)
+    incoming = round(max(0.0, float(incoming_qty or 0.0)), 3)
+    effective_stock = round(float(ingredient.ton_kho_hien_tai or 0.0) + incoming, 3)
 
     can_bo_sung = 0.0
     thong_bao = None
 
-    if ingredient.ton_kho_hien_tai <= rop:
+    if effective_stock <= rop:
         tinh_trang = "NGUY_CO_THIEU"
-        theo_du_bao_7n = tong_du_bao_7ngay + ingredient.muc_ton_an_toan - ingredient.ton_kho_hien_tai
-        theo_rop = rop * 1.5 - ingredient.ton_kho_hien_tai
+        theo_du_bao_7n = tong_du_bao_7ngay + ingredient.muc_ton_an_toan - effective_stock
+        theo_rop = rop * 1.5 - effective_stock
         raw_replenish = max(theo_du_bao_7n, theo_rop, moq, 1.0)
         unit_norm = (ingredient.don_vi_tinh or "").strip().lower()
         if unit_norm in DISCRETE_UNITS:
             can_bo_sung = float(math.ceil(raw_replenish))
         else:
             can_bo_sung = round(raw_replenish, 2)
-        thong_bao = f"Tồn kho ({ingredient.ton_kho_hien_tai} {ingredient.don_vi_tinh}) ≤ Điểm ROP ({rop} {ingredient.don_vi_tinh}). Cần đặt thêm!"
-    elif ingredient.ton_kho_hien_tai > ingredient.muc_ton_toi_da or (tong_du_bao_7ngay > 0 and (ingredient.ton_kho_hien_tai / tong_du_bao_7ngay) > 3.0):
+        extra = f" (đã trừ {incoming:g} {ingredient.don_vi_tinh} đang giao)" if incoming > 0 else ""
+        thong_bao = f"Tồn kho ({ingredient.ton_kho_hien_tai} {ingredient.don_vi_tinh}) ≤ Điểm ROP ({rop} {ingredient.don_vi_tinh}){extra}. Cần đặt thêm!"
+    elif (ingredient.muc_ton_toi_da > 0 and ingredient.ton_kho_hien_tai > ingredient.muc_ton_toi_da) or (tong_du_bao_7ngay > 0 and (ingredient.ton_kho_hien_tai / tong_du_bao_7ngay) > 3.0):
         tinh_trang = "TON_DU"
         thong_bao = f"Tồn kho ({ingredient.ton_kho_hien_tai} {ingredient.don_vi_tinh}) vượt mức trần hoặc vượt 3 lần nhu cầu tuần. Nguy cơ đọng vốn/hết hạn!"
     else:
         tinh_trang = "AN_TOAN"
+        if ingredient.ton_kho_hien_tai <= rop and incoming > 0:
+            thong_bao = f"Tồn tại kho ({ingredient.ton_kho_hien_tai} {ingredient.don_vi_tinh}) ≤ ROP nhưng đã có {incoming:g} {ingredient.don_vi_tinh} đang trên đường giao."
 
     return tinh_trang, round(tong_du_bao_7ngay, 2), rop, can_bo_sung, thong_bao
 
@@ -242,9 +284,12 @@ def get_ingredients(
     db: Session,
     search: Optional[str] = None,
     danh_muc: Optional[str] = None,
-    tinh_trang: Optional[str] = None
+    tinh_trang: Optional[str] = None,
+    bao_gom_ngung_dung: bool = False,
 ) -> List[IngredientStatusOut]:
-    query = db.query(Ingredient).filter(Ingredient.trang_thai == True)
+    query = db.query(Ingredient)
+    if not bao_gom_ngung_dung:
+        query = query.filter(Ingredient.trang_thai == True)
 
     if search:
         query = query.filter(Ingredient.ten_nguyen_lieu.ilike(f"%{search}%"))
@@ -252,10 +297,12 @@ def get_ingredients(
         query = query.filter(Ingredient.danh_muc == danh_muc)
 
     ingredients = query.order_by(Ingredient.ma_nguyen_lieu.asc()).all()
+    incoming_map = get_incoming_stock_map(db)
     results = []
 
     for ing in ingredients:
-        status, demand_7d, rop, replenish, alert = compute_ingredient_metrics(db, ing)
+        inc = incoming_map.get(ing.ma_nguyen_lieu, 0.0)
+        status, demand_7d, rop, replenish, alert = compute_ingredient_metrics(db, ing, incoming_qty=inc)
         if tinh_trang and status != tinh_trang:
             continue
 
@@ -274,6 +321,7 @@ def get_ingredients(
             nhu_cau_du_bao_7ngay=demand_7d,
             diem_dat_hang_lai_rop=rop,
             so_luong_can_bo_sung=replenish,
+            hang_dang_ve=inc,
             thong_bao_canh_bao=alert
         )
         results.append(item)
@@ -286,7 +334,8 @@ def get_ingredient_detail(db: Session, ingredient_id: int) -> Optional[Ingredien
     if not ing:
         return None
 
-    status, demand_7d, rop, replenish, alert = compute_ingredient_metrics(db, ing)
+    inc = get_incoming_stock_map(db).get(ing.ma_nguyen_lieu, 0.0)
+    status, demand_7d, rop, replenish, alert = compute_ingredient_metrics(db, ing, incoming_qty=inc)
 
     batches = db.query(Batch).filter(
         Batch.ma_nguyen_lieu == ingredient_id,
@@ -314,6 +363,7 @@ def get_ingredient_detail(db: Session, ingredient_id: int) -> Optional[Ingredien
         nhu_cau_du_bao_7ngay=demand_7d,
         diem_dat_hang_lai_rop=rop,
         so_luong_can_bo_sung=replenish,
+        hang_dang_ve=inc,
         thong_bao_canh_bao=alert,
         batches=[BatchSimpleOut.model_validate(b) for b in batches],
         forecasts=[ForecastSimpleOut.model_validate(f) for f in forecasts]
@@ -334,13 +384,46 @@ def create_ingredient(db: Session, data: IngredientCreate) -> Ingredient:
     ):
         if not math.isfinite(val) or val < 0:
             raise ValueError(f"{field_name} phải là số không âm")
+    if data.muc_ton_toi_da > 0 and data.muc_ton_toi_da < data.muc_ton_an_toan:
+        raise ValueError("Tồn tối đa phải lớn hơn hoặc bằng lượng dự phòng (tồn an toàn)")
+    if not math.isfinite(data.don_gia_nhap_ban_dau) or data.don_gia_nhap_ban_dau < 0:
+        raise ValueError("Đơn giá nhập ban đầu không được âm")
 
-    payload = data.model_dump()
+    payload = data.model_dump(exclude={"han_su_dung_ban_dau", "don_gia_nhap_ban_dau"})
     payload["ten_nguyen_lieu"] = ten
     payload["don_vi_tinh"] = don_vi
     payload["danh_muc"] = (data.danh_muc or "").strip() or None
+    payload["ton_kho_hien_tai"] = round(float(data.ton_kho_hien_tai), 3)
     ing = Ingredient(**payload)
     db.add(ing)
+    db.flush()
+
+    # Nếu nguyên liệu mới có tồn kho ban đầu > 0: tạo ngay lô đầu kỳ (theo dõi HSD/FEFO) và ghi giao dịch NHAP
+    if ing.ton_kho_hien_tai > 0:
+        exp_date = data.han_su_dung_ban_dau or (
+            date.today() + timedelta(days=_shelf_life_days_for_category(ing.danh_muc))
+        )
+        lot_code = f"TON-DAU-{ing.ma_nguyen_lieu:02d}"
+        db.add(
+            Batch(
+                ma_nguyen_lieu=ing.ma_nguyen_lieu,
+                ma_lo_nha_cung_cap=lot_code,
+                so_luong_nhap=ing.ton_kho_hien_tai,
+                so_luong_con_lai=ing.ton_kho_hien_tai,
+                han_su_dung=exp_date,
+                don_gia_nhap=round(float(data.don_gia_nhap_ban_dau or 0.0), 2),
+            )
+        )
+        db.add(
+            InventoryTransaction(
+                ma_nguyen_lieu=ing.ma_nguyen_lieu,
+                loai_giao_dich="NHAP",
+                so_luong=ing.ton_kho_hien_tai,
+                ma_tham_chieu=lot_code,
+                ghi_chu="Tồn kho khởi tạo ban đầu khi thêm nguyên liệu",
+            )
+        )
+
     db.commit()
     db.refresh(ing)
     return ing
@@ -371,23 +454,90 @@ def update_ingredient(db: Session, ingredient_id: int, data: IngredientUpdate) -
             if not math.isfinite(val) or val < 0:
                 raise ValueError(f"{label} phải là số không âm")
 
+    final_safety = float(updates.get("muc_ton_an_toan", ing.muc_ton_an_toan))
+    final_max = float(updates.get("muc_ton_toi_da", ing.muc_ton_toi_da))
+    if final_max > 0 and final_max < final_safety:
+        raise ValueError("Tồn tối đa phải lớn hơn hoặc bằng lượng dự phòng (tồn an toàn)")
+
+    old_stock = round(float(ing.ton_kho_hien_tai or 0.0), 3)
     for k, v in updates.items():
         setattr(ing, k, v)
+    new_stock = round(float(ing.ton_kho_hien_tai or 0.0), 3)
+    if "ton_kho_hien_tai" in updates and abs(new_stock - old_stock) > 1e-6:
+        sync_batches_to_stock(db, ing, new_stock, ref_prefix="DIEU-CHINH")
+
     db.commit()
     db.refresh(ing)
     return ing
 
 
-def delete_ingredient(db: Session, ingredient_id: int) -> bool:
+def set_ingredient_status(db: Session, ingredient_id: int, trang_thai: bool) -> Optional[Ingredient]:
     ing = db.query(Ingredient).filter(Ingredient.ma_nguyen_lieu == ingredient_id).first()
     if not ing:
-        return False
-    ing.trang_thai = False
+        return None
+    ing.trang_thai = bool(trang_thai)
     db.commit()
-    return True
+    db.refresh(ing)
+    return ing
+
+
+def count_active_recipes_using_ingredient(db: Session, ingredient_id: int) -> int:
+    from app.models.recipe import MenuItem, RecipeBOM
+
+    return (
+        db.query(RecipeBOM.ma_mon)
+        .join(MenuItem, MenuItem.ma_mon == RecipeBOM.ma_mon)
+        .filter(RecipeBOM.ma_nguyen_lieu == ingredient_id, MenuItem.trang_thai == True)
+        .distinct()
+        .count()
+    )
+
+
+def delete_ingredient(db: Session, ingredient_id: int) -> bool:
+    return set_ingredient_status(db, ingredient_id, False) is not None
 
 
 # --- BATCHES (FEFO) & TRANSACTIONS ---
+
+def sync_batches_to_stock(
+    db: Session,
+    ingredient: Ingredient,
+    target_qty: float,
+    ref_prefix: str = "KIEM-KE",
+) -> None:
+    """Đồng bộ tổng `so_luong_con_lai` của các lô hàng khớp với tồn kho thực tế sau kiểm kê/điều chỉnh."""
+    target = round(max(0.0, float(target_qty)), 3)
+    active_batches = (
+        db.query(Batch)
+        .filter(Batch.ma_nguyen_lieu == ingredient.ma_nguyen_lieu, Batch.so_luong_con_lai > 0)
+        .order_by(Batch.han_su_dung.asc().nullslast(), Batch.ngay_nhap_kho.asc())
+        .all()
+    )
+    batch_total = round(sum(float(b.so_luong_con_lai or 0.0) for b in active_batches), 3)
+    diff = round(target - batch_total, 3)
+
+    if abs(diff) <= 1e-6:
+        return
+    if diff < 0:
+        deduct_batches_fefo(db, ingredient.ma_nguyen_lieu, abs(diff))
+    else:
+        if active_batches:
+            newest = active_batches[-1]
+            newest.so_luong_con_lai = round(float(newest.so_luong_con_lai or 0.0) + diff, 3)
+            if newest.so_luong_con_lai > float(newest.so_luong_nhap or 0.0):
+                newest.so_luong_nhap = newest.so_luong_con_lai
+        else:
+            exp_date = date.today() + timedelta(days=_shelf_life_days_for_category(ingredient.danh_muc))
+            db.add(
+                Batch(
+                    ma_nguyen_lieu=ingredient.ma_nguyen_lieu,
+                    ma_lo_nha_cung_cap=f"{ref_prefix}-{datetime.now():%Y%m%d%H%M}",
+                    so_luong_nhap=diff,
+                    so_luong_con_lai=diff,
+                    han_su_dung=exp_date,
+                    don_gia_nhap=0.0,
+                )
+            )
 
 def deduct_batches_fefo(db: Session, ingredient_id: int, qty_to_deduct: float) -> None:
     """
@@ -414,11 +564,14 @@ def deduct_batches_fefo(db: Session, ingredient_id: int, qty_to_deduct: float) -
 def get_batches(
     db: Session,
     ingredient_id: Optional[int] = None,
-    canh_bao_het_han_chi_dinh: bool = False
+    canh_bao_het_han_chi_dinh: bool = False,
+    chi_con_ton: bool = False,
 ) -> List[BatchOut]:
-    query = db.query(Batch).join(Ingredient)
+    query = db.query(Batch).join(Ingredient).filter(Ingredient.trang_thai == True)
     if ingredient_id:
         query = query.filter(Batch.ma_nguyen_lieu == ingredient_id)
+    if chi_con_ton:
+        query = query.filter(Batch.so_luong_con_lai > 0)
 
     batches = query.order_by(Batch.han_su_dung.asc().nullslast()).all()
     today = date.today()
@@ -446,6 +599,7 @@ def get_batches(
             han_su_dung=b.han_su_dung,
             don_gia_nhap=b.don_gia_nhap,
             ten_nguyen_lieu=b.ingredient.ten_nguyen_lieu if b.ingredient else None,
+            don_vi_tinh=b.ingredient.don_vi_tinh if b.ingredient else None,
             so_ngay_con_han=so_ngay_con,
             canh_bao_het_han=is_warning
         )
@@ -502,6 +656,7 @@ def create_batch(db: Session, data: BatchCreate) -> BatchOut:
         han_su_dung=batch.han_su_dung,
         don_gia_nhap=batch.don_gia_nhap,
         ten_nguyen_lieu=ing.ten_nguyen_lieu,
+        don_vi_tinh=ing.don_vi_tinh,
         so_ngay_con_han=so_ngay_con,
         canh_bao_het_han=is_warning,
     )
@@ -554,16 +709,34 @@ def record_transaction(db: Session, data: InventoryTransactionCreate) -> Invento
     if not ing:
         raise ValueError("Nguyên liệu không tồn tại")
 
+    tx_note = data.ghi_chu
     if tx_type == "NHAP":
         ing.ton_kho_hien_tai = round(ing.ton_kho_hien_tai + data.so_luong, 3)
+        exp_date = date.today() + timedelta(days=_shelf_life_days_for_category(ing.danh_muc))
+        db.add(
+            Batch(
+                ma_nguyen_lieu=data.ma_nguyen_lieu,
+                ma_lo_nha_cung_cap=data.ma_tham_chieu or f"PNK-{datetime.now():%Y%m%d%H%M%S}",
+                so_luong_nhap=round(float(data.so_luong), 3),
+                so_luong_con_lai=round(float(data.so_luong), 3),
+                han_su_dung=exp_date,
+                don_gia_nhap=0.0,
+            )
+        )
     elif tx_type in ["XUAT_BAN", "HAO_HUT"]:
         ing.ton_kho_hien_tai = round(max(0.0, ing.ton_kho_hien_tai - data.so_luong), 3)
         deduct_batches_fefo(db, data.ma_nguyen_lieu, data.so_luong)
     elif tx_type == "KIEM_KE":
-        ing.ton_kho_hien_tai = round(data.so_luong, 3)
+        old_stock = round(float(ing.ton_kho_hien_tai or 0.0), 3)
+        new_stock = round(float(data.so_luong), 3)
+        ing.ton_kho_hien_tai = new_stock
+        sync_batches_to_stock(db, ing, new_stock, ref_prefix="KIEM-KE")
+        delta_note = f"Điều chỉnh tồn từ {old_stock:g} → {new_stock:g} {ing.don_vi_tinh}"
+        tx_note = f"{data.ghi_chu.strip()} ({delta_note})"[:255] if (data.ghi_chu and data.ghi_chu.strip()) else delta_note
 
     tx_payload = data.model_dump()
     tx_payload["loai_giao_dich"] = tx_type
+    tx_payload["ghi_chu"] = tx_note
     tx = InventoryTransaction(**tx_payload)
     db.add(tx)
     db.commit()

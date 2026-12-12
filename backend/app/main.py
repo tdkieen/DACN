@@ -70,11 +70,12 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Cấu hình CORS cho Frontend
+# Cấu hình CORS cho Frontend (tôn trọng BACKEND_CORS_ORIGINS, không dùng wildcard kèm credentials)
+_cors_origins = settings.CORS_ORIGINS or ["http://localhost:3000", "http://127.0.0.1:3000"]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=_cors_origins,
+    allow_credentials=("*" not in _cors_origins),
     allow_methods=["*"],
     allow_headers=["*"],
 )

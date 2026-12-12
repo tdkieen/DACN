@@ -9,14 +9,18 @@ import reflex as rx
 from frontend import theme as t
 from frontend.components import ui
 from frontend.components.header import layout
-from frontend.state_setup import MENU_CATEGORIES
 from frontend.state_setup import MenuState as S
 
 MENU_COLS = [("Món", "28%"), ("Công thức (mỗi ly)", "34%"), ("Giá bán", "11%"), ("term:gia_von", "14%"), ("Thao tác", "13%")]
-LINE_COLS = "minmax(0, 2.4fr) minmax(0, 1fr) 70px 90px 32px"
+LINE_COLS = "minmax(0, 2.3fr) minmax(0, 1.15fr) 64px 90px 32px"
 
 
 def menu_row(r: rx.Var) -> rx.Component:
+    margin_color = rx.cond(
+        r["lai_tone"] == "success",
+        t.SUCCESS,
+        rx.cond(r["lai_tone"] == "warning", t.WARNING, t.DANGER),
+    )
     return ui.table_row(
         ui.cell(
             rx.vstack(
@@ -41,7 +45,7 @@ def menu_row(r: rx.Var) -> rx.Component:
         ui.cell(
             rx.vstack(
                 rx.text(r["gia_von"], font_size="14px", font_weight="600", color=rx.cond(r["n_ing"].to(int) > 0, t.INK, t.WARNING)),
-                rx.cond(r["lai"] != "", rx.text(r["lai"], font_size="11px", color=t.MUTED), rx.fragment()),
+                rx.cond(r["lai"] != "", rx.text(r["lai"], font_size="11px", font_weight="600", color=margin_color), rx.fragment()),
                 spacing="0",
                 gap="2px",
                 align_items="start",
@@ -89,17 +93,27 @@ def menu_table() -> rx.Component:
         rx.hstack(
             rx.input(
                 rx.input.slot(rx.icon("search", size=16, color=t.SUBTLE)),
-                placeholder="Tìm tên món...",
+                placeholder="Tìm tên món hoặc nhóm món...",
                 value=S.menu_search,
                 on_change=S.set_menu_search,
-                width=["100%", "320px"],
+                width=["100%", "280px"],
                 height="40px",
+            ),
+            rx.select.root(
+                rx.select.trigger(width="200px", height="40px"),
+                rx.select.content(
+                    rx.select.item("Tất cả nhóm món", value="ALL"),
+                    rx.foreach(S.menu_category_options, lambda c: rx.select.item(c, value=c)),
+                ),
+                value=S.menu_category_filter,
+                on_change=S.set_menu_category_filter,
+                size="2",
             ),
             rx.spacer(),
             rx.checkbox("Hiện cả món ngừng bán", checked=S.menu_show_inactive, on_change=S.set_menu_show_inactive, size="2"),
             width="100%",
             align="center",
-            gap="16px",
+            gap="14px",
             wrap="wrap",
             margin_bottom="18px",
         ),
@@ -135,13 +149,24 @@ def line_row(ln: rx.Var) -> rx.Component:
             value=ln["ma_nguyen_lieu"],
             on_change=lambda v: S.set_menu_line_field(idx, "ma_nguyen_lieu", v),
         ),
-        rx.input(
-            value=ln["so_luong"],
-            on_change=lambda v: S.set_menu_line_field(idx, "so_luong", v),
-            placeholder="VD: 0,018",
-            aria_label="Định lượng",
+        rx.vstack(
+            rx.input(
+                value=ln["so_luong"],
+                on_change=lambda v: S.set_menu_line_field(idx, "so_luong", v),
+                placeholder="VD: 25g hoặc 0,025",
+                aria_label="Định lượng",
+                width="100%",
+                color=rx.cond(ln["invalid"] == "1", t.DANGER, t.INK),
+            ),
+            rx.cond(
+                ln["equiv"] != "",
+                rx.text(ln["equiv"], font_size="11px", color=t.PRIMARY, font_weight="500"),
+                rx.fragment(),
+            ),
+            spacing="0",
+            gap="2px",
             width="100%",
-            color=rx.cond(ln["invalid"] == "1", t.DANGER, t.INK),
+            align_items="start",
         ),
         rx.text(ln["unit"], font_size="13px", color=t.MUTED),
         rx.text(ln["cost"], font_size="12px", color=t.TEXT, text_align="right"),
@@ -149,7 +174,7 @@ def line_row(ln: rx.Var) -> rx.Component:
         grid_template_columns=LINE_COLS,
         gap="8px",
         width="100%",
-        align_items="center",
+        align_items="start",
     )
 
 
@@ -175,7 +200,7 @@ def menu_dialog() -> rx.Component:
                         rx.text("Nhóm món", font_size="13px", font_weight="500", color=t.INK),
                         rx.select.root(
                             rx.select.trigger(width="100%"),
-                            rx.select.content(*[rx.select.item(c, value=c) for c in MENU_CATEGORIES]),
+                            rx.select.content(rx.foreach(S.menu_category_options, lambda c: rx.select.item(c, value=c))),
                             value=S.menu_form["danh_muc"],
                             on_change=lambda v: S.set_menu_field("danh_muc", v),
                         ),
@@ -199,6 +224,21 @@ def menu_dialog() -> rx.Component:
                     ui.text_link("+ Thêm nguyên liệu", on_click=S.add_menu_line, font_size="13px"),
                     width="100%",
                     align="center",
+                ),
+                rx.hstack(
+                    rx.icon("lightbulb", size=14, color=t.PRIMARY, flex_shrink="0"),
+                    rx.text(
+                        "Mẹo: với nguyên liệu tính theo kg hoặc lít/hộp 1L, bạn có thể nhập trực tiếp 25g hoặc 180ml — hệ thống tự quy đổi sang đơn vị kho.",
+                        font_size="11.5px",
+                        color=t.TEXT,
+                    ),
+                    align="start",
+                    gap="6px",
+                    spacing="0",
+                    padding="7px 10px",
+                    border_radius=t.RADIUS_SM,
+                    background=t.SURFACE_MUTED,
+                    width="100%",
                 ),
                 rx.grid(
                     rx.text("Nguyên liệu", font_size="11px", font_weight="600", color=t.SUBTLE),

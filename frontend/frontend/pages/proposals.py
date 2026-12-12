@@ -78,19 +78,152 @@ def workflow_card() -> rx.Component:
     )
 
 
+MANUAL_COLS = "minmax(0, 1.8fr) minmax(0, 2fr) minmax(0, 0.9fr) 90px 30px"
+
+
+def _manual_line(ln: rx.Var) -> rx.Component:
+    idx = ln["idx"].to(int)
+    return rx.grid(
+        rx.select.root(
+            rx.select.trigger(placeholder="Chọn nguyên liệu", width="100%"),
+            rx.select.content(rx.foreach(State.ingredient_options, lambda o: rx.select.item(o["label"], value=o["value"]))),
+            value=ln["ma_nguyen_lieu"],
+            on_change=lambda v: State.set_manual_prop_field(idx, "ma_nguyen_lieu", v),
+        ),
+        rx.cond(
+            ln["has_sup"].to(bool),
+            rx.select.root(
+                rx.select.trigger(placeholder="Chọn NCC", width="100%"),
+                rx.select.content(
+                    rx.foreach(
+                        ln["sup_options"].to(list[dict[str, str]]),
+                        lambda o: rx.select.item(o["label"], value=o["value"]),
+                    )
+                ),
+                value=ln["ma_nha_cung_cap"],
+                on_change=lambda v: State.set_manual_prop_field(idx, "ma_nha_cung_cap", v),
+            ),
+            rx.text("Chưa có báo giá NCC", font_size="12px", color=t.WARNING),
+        ),
+        rx.input(
+            rx.input.slot(rx.text(ln["unit"], font_size="11px", color=t.SUBTLE), side="right"),
+            value=ln["so_luong"],
+            on_change=lambda v: State.set_manual_prop_field(idx, "so_luong", v),
+            placeholder="SL",
+            width="100%",
+        ),
+        rx.text(ln["subtotal_fmt"], font_size="12.5px", font_weight="600", color=t.INK, text_align="right"),
+        rx.icon_button(rx.icon("x", size=14), variant="ghost", color=t.MUTED, on_click=State.remove_manual_prop_line(idx), aria_label="Xóa dòng", cursor="pointer"),
+        grid_template_columns=MANUAL_COLS,
+        gap="8px",
+        width="100%",
+        align_items="center",
+    )
+
+
+def manual_proposal_dialog() -> rx.Component:
+    return rx.dialog.root(
+        rx.dialog.content(
+            rx.dialog.title("Tạo phiếu đề xuất mua hàng thủ công"),
+            rx.dialog.description(
+                "Dùng khi quán muốn chủ động nhập thêm hàng (VD: chuẩn bị lễ, cuối tuần) dù tồn kho chưa xuống dưới mức cần đặt thêm. Phiếu tạo ra ở trạng thái Chờ duyệt.",
+                font_size="13px",
+                color=t.MUTED,
+                margin_bottom="12px",
+            ),
+            rx.vstack(
+                rx.hstack(
+                    rx.text("Danh sách nguyên liệu cần đặt", font_size="14px", font_weight="600", color=t.INK),
+                    rx.spacer(),
+                    ui.text_link("+ Thêm dòng", on_click=State.add_manual_prop_line, font_size="13px"),
+                    width="100%",
+                    align="center",
+                ),
+                rx.grid(
+                    rx.text("Nguyên liệu", font_size="11px", font_weight="600", color=t.SUBTLE),
+                    rx.text("Nhà cung cấp & báo giá", font_size="11px", font_weight="600", color=t.SUBTLE),
+                    rx.text("Số lượng", font_size="11px", font_weight="600", color=t.SUBTLE),
+                    rx.text("Thành tiền", font_size="11px", font_weight="600", color=t.SUBTLE, text_align="right"),
+                    rx.box(),
+                    grid_template_columns=MANUAL_COLS,
+                    gap="8px",
+                    width="100%",
+                ),
+                rx.vstack(rx.foreach(State.manual_prop_rows, _manual_line), spacing="0", gap="8px", width="100%"),
+                rx.vstack(
+                    rx.text("Lý do / ghi chú đề xuất", font_size="13px", font_weight="500", color=t.INK),
+                    rx.input(
+                        value=State.manual_prop_note,
+                        on_change=State.set_manual_prop_note,
+                        placeholder="VD: Nhập dự phòng cho đợt khuyến mãi cuối tuần...",
+                        width="100%",
+                    ),
+                    spacing="1",
+                    width="100%",
+                ),
+                rx.hstack(
+                    rx.text("Tổng tiền dự kiến:", font_size="13px", color=t.TEXT),
+                    rx.spacer(),
+                    rx.text(State.manual_prop_total_fmt, font_size="16px", font_weight="700", color=t.PRIMARY),
+                    width="100%",
+                    align="center",
+                    padding="10px 12px",
+                    background=t.PRIMARY_TINT,
+                    border_radius=t.RADIUS_SM,
+                ),
+                spacing="3",
+                width="100%",
+            ),
+            rx.hstack(
+                rx.dialog.close(ui.secondary_button("Hủy", disabled=State.manual_prop_saving)),
+                ui.primary_button(
+                    rx.cond(State.manual_prop_saving, "Đang tạo…", "Tạo phiếu chờ duyệt"),
+                    icon="file-plus",
+                    on_click=State.save_manual_proposal,
+                    disabled=State.manual_prop_saving,
+                ),
+                justify="end",
+                gap="10px",
+                margin_top="20px",
+            ),
+            max_width="720px",
+        ),
+        open=State.manual_prop_open,
+        on_open_change=State.set_manual_prop_open,
+    )
+
+
 def proposals_page() -> rx.Component:
     return layout(
         rx.vstack(
             ui.page_title(
                 "Đề xuất mua hàng",
-                "Xem xét các đề xuất do AI tạo trước khi chuyển thành đơn mua hàng.",
-                ui.primary_button(
-                    rx.cond(State.generating, "AI đang phân tích…", "+  Tạo đề xuất với AI"),
-                    on_click=State.generate_ai_proposal,
-                    disabled=State.generating,
-                    width="200px",
-                    justify_content="flex-start",
-                    white_space="pre",
+                "Xem xét các đề xuất do AI tạo hoặc tự lập thủ công trước khi chuyển thành đơn mua hàng.",
+                rx.hstack(
+                    ui.secondary_button("+ Tạo phiếu thủ công", icon="file-plus", on_click=State.open_manual_proposal),
+                    rx.cond(
+                        State.can_run_agent,
+                        ui.primary_button(
+                            rx.cond(State.generating, "AI đang phân tích…", "+  Tạo đề xuất với AI"),
+                            on_click=State.generate_ai_proposal,
+                            disabled=State.generating,
+                            width="200px",
+                            justify_content="flex-start",
+                            white_space="pre",
+                        ),
+                        rx.tooltip(
+                            ui.secondary_button(
+                                "+  Tạo đề xuất với AI",
+                                disabled=True,
+                                width="200px",
+                                justify_content="flex-start",
+                                white_space="pre",
+                            ),
+                            content="Chỉ tài khoản Quản lý cửa hàng được kích hoạt AI lập phiếu đề xuất.",
+                        ),
+                    ),
+                    gap="10px",
+                    wrap="wrap",
                 ),
             ),
             rx.grid(
@@ -142,6 +275,7 @@ def proposals_page() -> rx.Component:
                 margin_bottom="20px",
             ),
             workflow_card(),
+            manual_proposal_dialog(),
             spacing="0",
             width="100%",
         ),

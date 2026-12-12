@@ -64,9 +64,9 @@ class Settings:
     SECRET_KEY: str = os.getenv("SECRET_KEY", "coffee_super_secret_jwt_key_hutech_dacn_2026")
     ACCESS_TOKEN_EXPIRE_MINUTES: int = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "1440"))
 
-    # Bật/tắt đăng nhập + phân quyền. Mặc định TẮT (ai cũng dùng được mọi chức năng).
-    # Muốn bật lại: đặt biến môi trường AUTH_ENABLED=true
-    AUTH_ENABLED: bool = os.getenv("AUTH_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on")
+    # Bật/tắt đăng nhập + phân quyền. Mặc định BẬT để khớp với Frontend và môi trường vận hành thực tế.
+    # Tắt nhanh khi demo cục bộ: đặt biến môi trường AUTH_ENABLED=false
+    AUTH_ENABLED: bool = os.getenv("AUTH_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on")
 
     # Tác vụ nền định kỳ (Tuần 11: quét ROP & kiểm tra hạn dự báo)
     SCHEDULER_ENABLED: bool = os.getenv("SCHEDULER_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on")

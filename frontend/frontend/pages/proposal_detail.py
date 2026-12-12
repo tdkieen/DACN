@@ -100,16 +100,28 @@ def line_row(l: rx.Var) -> rx.Component:
 
 
 def edit_row(l: rx.Var) -> rx.Component:
-    """Dòng ở chế độ sửa: ô nhập số lượng, thành tiền tính lại ngay."""
+    """Dòng ở chế độ sửa: cho đổi cả số lượng lẫn nhà cung cấp, đơn giá và thành tiền tính lại ngay."""
     return ui.table_row(
         ui.cell(
             rx.vstack(
                 rx.text(l["ten"], font_size="14px", font_weight="600", color=t.INK),
-                rx.text(l["ncc"], font_size="12px", color=t.MUTED),
-                rx.cond(l["changed"], rx.text("Gốc: " + l["so_luong"].to(str), font_size="11px", color=t.WARNING), rx.fragment()),
+                rx.select.root(
+                    rx.select.trigger(width="100%", height="30px"),
+                    rx.select.content(
+                        rx.foreach(
+                            l["sup_options"].to(list[dict[str, str]]),
+                            lambda o: rx.select.item(o["label"], value=o["value"]),
+                        )
+                    ),
+                    value=l["sup_id"],
+                    on_change=lambda v: State.set_edit_sup(l["key"], v),
+                    size="1",
+                ),
+                rx.cond(l["changed"], rx.text("Gốc: " + l["so_luong"].to(str) + " · " + l["ncc"].to(str), font_size="11px", color=t.WARNING), rx.fragment()),
                 spacing="0",
                 gap="4px",
                 align_items="start",
+                width="100%",
             ),
             LINE_COLS[0][1],
             padding_right="12px",
@@ -134,9 +146,9 @@ def edit_row(l: rx.Var) -> rx.Component:
             ),
             LINE_COLS[1][1],
         ),
-        ui.cell(l["don_gia"], LINE_COLS[2][1]),
+        ui.cell(l["eff_price_fmt"], LINE_COLS[2][1], color=rx.cond(l["sup_changed"], t.WARNING, t.INK)),
         ui.cell(l["new_total_fmt"], LINE_COLS[3][1], font_weight="600", color=rx.cond(l["changed"], t.WARNING, t.INK)),
-        height="78px",
+        height="88px",
         padding_x="0",
         _hover={},
         background=rx.cond(l["changed"], t.WARNING_SOFT, "transparent"),
@@ -154,7 +166,7 @@ def line_items() -> rx.Component:
                 rx.cond(
                     State.edit_mode,
                     ui.text_link("Hủy chỉnh sửa", on_click=State.cancel_edit, font_size="12px", color=t.MUTED),
-                    ui.text_link("Chỉnh sửa số lượng", on_click=State.start_edit, font_size="12px"),
+                    ui.text_link("Sửa số lượng / NCC", on_click=State.start_edit, font_size="12px"),
                 ),
                 rx.fragment(),
             ),
@@ -264,9 +276,16 @@ def checks() -> rx.Component:
     return ui.card(
         rx.text("Kiểm tra trước phê duyệt", font_size="16px", font_weight="600", color=t.INK),
         rx.vstack(
-            rx.text("✓  Đủ số lượng mua tối thiểu của nhà cung cấp", font_size="13px", color=t.PRIMARY, white_space="pre"),
-            rx.text("✓  Đã tính hàng đang về", font_size="13px", color=t.PRIMARY, white_space="pre"),
-            rx.text("✓  Duy trì mức tồn an toàn", font_size="13px", color=t.PRIMARY, white_space="pre"),
+            rx.foreach(
+                State.proposal_prechecks,
+                lambda c: rx.text(
+                    c["text"],
+                    font_size="13px",
+                    color=rx.cond(c["ok"] == "1", t.PRIMARY, t.WARNING),
+                    font_weight=rx.cond(c["ok"] == "1", "400", "600"),
+                    white_space="pre-wrap",
+                ),
+            ),
             spacing="0",
             gap="12px",
             align_items="start",
@@ -364,7 +383,7 @@ def approval_actions() -> rx.Component:
         ),
         rx.hstack(
             ui.secondary_button("Từ chối", color=t.DANGER, width="120px", justify_content="flex-start", on_click=State.open_confirm("REJECT"), disabled=State.acting),
-            ui.secondary_button("Chỉnh sửa số lượng", width="190px", justify_content="flex-start", on_click=State.start_edit, disabled=State.acting),
+            ui.secondary_button("Sửa số lượng / NCC", width="190px", justify_content="flex-start", on_click=State.start_edit, disabled=State.acting),
             ui.primary_button(
                 rx.cond(State.acting, "Đang xử lý…", "Duyệt đề xuất  →"),
                 width="192px",

@@ -13,6 +13,7 @@ import math
 import reflex as rx
 
 from frontend import agent as ag
+from frontend import glossary as gl
 from frontend import orders as od
 from frontend.state import API_BASE, Row, State, _fmt_input_num, fmt_money
 
@@ -269,6 +270,8 @@ class OrderState(State):
     receive_qty: dict[str, str] = {}
     receive_expiry: dict[str, str] = {}
     receiving: bool = False
+    cancel_order_id: int = 0
+    cancel_order_code: str = ""
 
     async def load_orders(self):
         if not self._allowed("/orders"):
@@ -294,6 +297,7 @@ class OrderState(State):
                     self.orders_error = f"Backend trả lỗi {res.status_code}: {res.text[:160]}"
                     return
                 self.order_proposals = await self._get(client, "/proposals") or []
+                self.ingredients = await self._get(client, "/ingredients") or self.ingredients
                 batches = await self._get(client, od.BATCH_PATH) or []
                 self.received_ids = sorted(od.received_order_ids(batches))
             self.orders_status = "ok"
@@ -363,10 +367,10 @@ class OrderState(State):
 
     @rx.var
     def order_counts(self) -> dict[str, int]:
-        c = {"ALL": 0, "CHO_GIAO": 0, "QUA_HAN": 0, "HOAN_THANH": 0}
+        c = {"ALL": 0, "CHO_GIAO": 0, "QUA_HAN": 0, "HOAN_THANH": 0, "HUY": 0}
         for r in self.order_rows:
             c["ALL"] += 1
-            for k in ("CHO_GIAO", "QUA_HAN", "HOAN_THANH"):
+            for k in ("CHO_GIAO", "QUA_HAN", "HOAN_THANH", "HUY"):
                 if od.matches_filter(r, k):
                     c[k] += 1
         return c
@@ -404,7 +408,13 @@ class OrderState(State):
             return rx.toast.error("Chỉ Quản lý hoặc Nhân viên kho được ghi nhận nhận hàng.")
         self.receive_order_id = int(order_id)
         self.receive_qty = {}
-        self.receive_expiry = {}
+        # Gợi ý sẵn hạn sử dụng theo danh mục từng nguyên liệu để nhân viên kho chỉ cần đối chiếu bao bì
+        cats = {int(i.get("ma_nguyen_lieu", 0)): i.get("danh_muc") for i in self.ingredients}
+        order = next((r for r in self.order_rows if r["id"] == int(order_id)), {})
+        self.receive_expiry = {
+            str(l["ing_id"]): gl.suggest_expiry(cats.get(int(l["ing_id"])))
+            for l in (order.get("lines") or [])
+        }
 
     def close_receive(self, _open: bool = False):
         if not self.receiving:
@@ -415,6 +425,50 @@ class OrderState(State):
 
     def set_receive_expiry(self, key: str, val: str):
         self.receive_expiry = {**self.receive_expiry, str(key): val}
+
+    def copy_order_message(self, order_id: int):
+        order = next((r for r in self.order_rows if r["id"] == int(order_id)), None)
+        if not order:
+            return
+        msg = od.build_order_message(order, self.store_name, self.store_phone, self.store_address)
+        return [
+            rx.set_clipboard(msg),
+            rx.toast.success(f"Đã sao chép tin nhắn đặt hàng {order['code']} — dán vào Zalo/SMS cho NCC."),
+        ]
+
+    async def mark_order_shipping(self, order_id: int):
+        if not self.can_receive:
+            return rx.toast.error("Chỉ Quản lý hoặc Nhân viên kho được cập nhật trạng thái đơn.")
+        try:
+            async with self._client() as client:
+                res = await client.patch(od.ORDER_STATUS_PATH.format(id=int(order_id)), json={"trang_thai": "DANG_GIAO"})
+            if res.status_code == 200:
+                return [rx.toast.success("Đã cập nhật trạng thái: Đang giao hàng."), OrderState.load_orders]
+            return rx.toast.error(f"Cập nhật thất bại: {res.text[:200]}")
+        except Exception as e:
+            return rx.toast.error(f"Lỗi kết nối: {e}")
+
+    def ask_cancel_order(self, order_id: int, code: str):
+        if not self.can_receive:
+            return rx.toast.error("Chỉ Quản lý hoặc Nhân viên kho được hủy đơn.")
+        self.cancel_order_id = int(order_id)
+        self.cancel_order_code = code
+
+    def close_cancel_order(self, _open: bool = False):
+        self.cancel_order_id = 0
+
+    async def confirm_cancel_order(self):
+        oid = self.cancel_order_id
+        code = self.cancel_order_code
+        self.cancel_order_id = 0
+        try:
+            async with self._client() as client:
+                res = await client.patch(od.ORDER_STATUS_PATH.format(id=oid), json={"trang_thai": "HUY"})
+            if res.status_code == 200:
+                return [rx.toast.success(f"Đã hủy đơn {code}."), OrderState.load_orders]
+            return rx.toast.error(f"Hủy đơn thất bại: {res.text[:200]}")
+        except Exception as e:
+            return rx.toast.error(f"Lỗi kết nối: {e}")
 
     async def confirm_receive(self):
         order = self.receive_order
@@ -430,38 +484,61 @@ class OrderState(State):
             yield rx.toast.warning("Không tìm thấy dòng hàng của đơn này trong phiếu gốc.")
             return
         qty_inputs = {r["key"]: r["qty_input"] for r in self.receive_lines}
-        payloads, errors = od.receive_payloads(int(order["id"]), lines, qty_inputs, self.receive_expiry)
+        payloads, errors = od.receive_payloads(int(order["id"]), lines, qty_inputs, self.receive_expiry, check_expired=True)
         if errors:
             yield rx.toast.warning(errors[0])
             return
         self.receiving = True
         yield
         ok, failed = 0, []
+        atomic_items = [
+            {
+                "ma_nguyen_lieu": p["ma_nguyen_lieu"],
+                "so_luong_thuc_nhan": p["so_luong_nhap"],
+                "han_su_dung": p["han_su_dung"],
+                "don_gia_nhap": p["don_gia_nhap"],
+            }
+            for p in payloads
+        ]
         try:
             async with self._client() as client:
-                for body in payloads:
-                    res = await client.post(od.BATCH_PATH, json=body)
-                    if res.status_code in (200, 201):
-                        ok += 1
-                    else:
-                        failed.append(f"NL #{body['ma_nguyen_lieu']}: {res.text[:120]}")
-                if ok and not failed:
-                    # Đề xuất cho Backend: PATCH cập nhật trạng thái đơn. Chưa có thì trạng thái vẫn suy ra từ mã lô.
+                res = await client.post(
+                    od.ORDER_RECEIVE_PATH.format(id=order["id"]),
+                    json={"items": atomic_items, "ghi_chu": "Nhập kho kiểm đếm thực tế tại quán"},
+                )
+                if res.status_code in (200, 201):
+                    ok = len(payloads)
+                elif self._is_missing_route(res):
+                    # Dự phòng cho backend cũ chưa có /receive nguyên tử
+                    for body in payloads:
+                        r = await client.post(od.BATCH_PATH, json=body)
+                        if r.status_code in (200, 201):
+                            ok += 1
+                        else:
+                            failed.append(f"NL #{body['ma_nguyen_lieu']}: {r.text[:120]}")
+                    if ok and not failed:
+                        try:
+                            await client.patch(od.ORDER_STATUS_PATH.format(id=order["id"]), json={"trang_thai": "HOAN_THANH"})
+                        except Exception:
+                            pass
+                else:
+                    detail = res.text[:200]
                     try:
-                        await client.patch(od.ORDER_STATUS_PATH.format(id=order["id"]), json={"trang_thai": "HOAN_THANH"})
+                        detail = res.json().get("detail", detail)
                     except Exception:
                         pass
+                    failed.append(str(detail))
         except Exception as e:
             failed.append(str(e))
         finally:
             self.receiving = False
-        if ok:
+        if ok and not failed:
             self.received_ids = sorted({*self.received_ids, int(order["id"])})
         self.receive_order_id = 0
         if failed:
-            yield rx.toast.error(f"Đã nhập {ok}/{len(payloads)} mặt hàng. Lỗi: {failed[0]}")
+            yield rx.toast.error(f"Nhận hàng thất bại: {failed[0]}")
         else:
-            yield rx.toast.success(f"Đã nhận hàng {order['code']}: nhập {ok} lô vào kho, tồn kho đã được cộng.")
+            yield rx.toast.success(f"Đã nhận hàng {order['code']}: nhập {ok} lô vào kho (nguyên tử), tồn kho đã được cộng.")
         yield OrderState.load_orders
         if self.session_expired:
             yield self._force_logout()

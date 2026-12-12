@@ -8,8 +8,8 @@ from typing import Dict, List, Optional, Tuple, Any
 from sqlalchemy.orm import Session
 
 from app.models.ingredient import Ingredient
-from app.models.supplier import SupplierQuotation
-from app.models.inventory import InventoryTransaction
+from app.models.supplier import Supplier, SupplierQuotation
+from app.models.inventory import Batch, InventoryTransaction
 from app.models.recipe import (
     MenuItem,
     RecipeBOM,
@@ -250,9 +250,21 @@ class DuplicatePosInvoiceError(ValueError):
 
 
 def khoi_tao_thuc_don_va_dinh_muc_bom(db: Session) -> None:
-    """Đảm bảo CSDL mới có sẵn 12 món đồ uống và 56 dòng định mức BOM chuẩn (không bao giờ xóa món người dùng tự thêm)."""
+    """Đảm bảo CSDL demo có sẵn 12 món đồ uống và 56 dòng định mức BOM chuẩn.
+    Không bao giờ xóa món người dùng tự thêm, và không tự chèn món mẫu khi kho chưa đủ 15 nguyên liệu mẫu (CSDL quán sạch).
+    """
     so_mon_hien_tai = db.query(MenuItem).count()
     if so_mon_hien_tai > 0:
+        return
+
+    required_ing_ids = {b["ma_nguyen_lieu"] for b in DANH_SACH_CONG_THUC_BOM_CHUAN}
+    existing_ing_ids = {
+        row[0]
+        for row in db.query(Ingredient.ma_nguyen_lieu)
+        .filter(Ingredient.ma_nguyen_lieu.in_(required_ing_ids))
+        .all()
+    }
+    if not required_ing_ids.issubset(existing_ing_ids):
         return
 
     for m in DANH_SACH_THUC_DON_CHUAN:
@@ -744,12 +756,29 @@ def chay_quy_trinh_boc_tach_bom(db: Session, so_ngay: int = 365) -> BaoCaoChatLu
 
 
 def _lay_bang_don_gia_nguyen_lieu_chuan(db: Session) -> Dict[int, float]:
-    """Lấy đơn giá chuẩn (thấp nhất từ báo giá Nhà cung cấp) của từng nguyên liệu để tính giá vốn."""
-    danh_sach_bao_gia = db.query(SupplierQuotation).all()
+    """Lấy đơn giá chuẩn (thấp nhất từ báo giá NCC đang hoạt động; dự phòng theo giá nhập lô gần nhất) để tính giá vốn."""
+    danh_sach_bao_gia = (
+        db.query(SupplierQuotation)
+        .join(Supplier, Supplier.ma_nha_cung_cap == SupplierQuotation.ma_nha_cung_cap)
+        .filter(Supplier.trang_thai == True, SupplierQuotation.don_gia > 0)
+        .all()
+    )
     bang_gia: Dict[int, float] = {}
     for bg in danh_sach_bao_gia:
         if bg.ma_nguyen_lieu not in bang_gia or bg.don_gia < bang_gia[bg.ma_nguyen_lieu]:
             bang_gia[bg.ma_nguyen_lieu] = bg.don_gia
+
+    # Dự phòng: nguyên liệu mới chưa có báo giá NCC nhưng đã nhập lô có đơn giá nhập
+    recent_batches = (
+        db.query(Batch)
+        .filter(Batch.don_gia_nhap > 0)
+        .order_by(Batch.ngay_nhap_kho.desc(), Batch.ma_lo_hang.desc())
+        .all()
+    )
+    for b in recent_batches:
+        if b.ma_nguyen_lieu not in bang_gia:
+            bang_gia[b.ma_nguyen_lieu] = float(b.don_gia_nhap)
+
     return bang_gia
 
 
@@ -843,13 +872,13 @@ def mo_phong_boc_tach_bom(
         nl = bang_nguyen_lieu.get(ma_nl)
         if not nl:
             continue
-        luong_can = round(luong_boc_tach[ma_nl], 3)
+        luong_can = round(luong_boc_tach[ma_nl], 4)
         don_gia = bang_gia.get(ma_nl, 0.0)
         chi_phi_uoc_tinh = round(luong_can * don_gia, 2)
         tong_chi_phi_nguyen_lieu += chi_phi_uoc_tinh
 
         ton_truoc = nl.ton_kho_hien_tai
-        ton_sau = round(max(0.0, ton_truoc - luong_can), 3)
+        ton_sau = round(max(0.0, ton_truoc - luong_can), 4)
         du_dap_ung = ton_truoc >= luong_can
 
         if yeu_cau.cap_nhat_xuat_kho:

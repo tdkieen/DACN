@@ -12,7 +12,7 @@ from app.schemas.supplier import (
 )
 from app.services.supplier_service import (
     get_suppliers, get_supplier_by_id, create_supplier, update_supplier, delete_supplier,
-    create_or_update_quotation, evaluate_suppliers_mcdm
+    create_or_update_quotation, delete_quotation, evaluate_suppliers_mcdm
 )
 
 router = APIRouter()
@@ -104,3 +104,15 @@ def set_quotation(
         ten_nha_cung_cap=q.supplier.ten_nha_cung_cap if q.supplier else None,
         ten_nguyen_lieu=q.ingredient.ten_nguyen_lieu if q.ingredient else None
     )
+
+
+@router.delete("/quotations/{supplier_id}/{ingredient_id}", summary="Xóa báo giá của nhà cung cấp cho nguyên liệu")
+def remove_quotation(
+    supplier_id: int,
+    ingredient_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("QUAN_LY", "NHAN_VIEN_KHO", "ADMIN")),
+):
+    if not delete_quotation(db, supplier_id=supplier_id, ingredient_id=ingredient_id):
+        raise HTTPException(status_code=404, detail="Không tìm thấy báo giá để xóa")
+    return {"message": "Đã xóa báo giá thành công"}

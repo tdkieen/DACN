@@ -1,3 +1,4 @@
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from typing import List, Optional
 
@@ -8,8 +9,15 @@ from app.schemas.user import UserLogin, Token, UserOut, UserCreate, UserUpdate
 VALID_ROLES = {"QUAN_LY", "NHAN_VIEN_KHO", "ADMIN"}
 
 
+def _normalize_email(email: str) -> str:
+    return (email or "").strip().lower()
+
+
 def authenticate_user(db: Session, credentials: UserLogin) -> Optional[User]:
-    user = db.query(User).filter(User.email == credentials.email).first()
+    email_norm = _normalize_email(credentials.email)
+    if not email_norm:
+        return None
+    user = db.query(User).filter(func.lower(User.email) == email_norm).first()
     if not user or not user.trang_thai:
         return None
     if not verify_password(credentials.mat_khau, user.mat_khau_hash):
@@ -18,19 +26,25 @@ def authenticate_user(db: Session, credentials: UserLogin) -> Optional[User]:
 
 
 def create_user(db: Session, data: UserCreate) -> User:
+    ten = (data.ten_nguoi_dung or "").strip()
+    if not ten:
+        raise ValueError("Họ tên nhân viên không được để trống")
+    email_norm = _normalize_email(data.email)
+    if "@" not in email_norm or "." not in email_norm.split("@", 1)[-1]:
+        raise ValueError("Email không đúng định dạng (VD: nhanvien@quancafe.vn)")
     role = (data.vai_tro or "").strip().upper()
     if role not in VALID_ROLES:
         raise ValueError(f"Vai trò không hợp lệ. Phải thuộc: {', '.join(sorted(VALID_ROLES))}")
     if len((data.mat_khau or "").strip()) < 6:
         raise ValueError("Mật khẩu phải có ít nhất 6 ký tự")
-    existing = db.query(User).filter(User.email == data.email.strip()).first()
+    existing = db.query(User).filter(func.lower(User.email) == email_norm).first()
     if existing:
         raise ValueError("Email này đã được đăng ký trong hệ thống")
 
     hashed = hash_password(data.mat_khau)
     user = User(
-        ten_nguoi_dung=data.ten_nguoi_dung.strip(),
-        email=data.email.strip(),
+        ten_nguoi_dung=ten,
+        email=email_norm,
         mat_khau_hash=hashed,
         vai_tro=role,
         trang_thai=data.trang_thai,
@@ -111,6 +125,25 @@ def update_user(
     db.commit()
     db.refresh(user)
     return user
+
+
+def change_own_password(db: Session, user: User, old_password: str, new_password: str) -> User:
+    if not user or not user.ma_nguoi_dung:
+        raise ValueError("Không xác định được tài khoản đang đăng nhập")
+    db_user = db.query(User).filter(User.ma_nguoi_dung == user.ma_nguoi_dung).first()
+    if not db_user:
+        raise LookupError("Không tìm thấy tài khoản")
+    if not verify_password(old_password or "", db_user.mat_khau_hash):
+        raise ValueError("Mật khẩu hiện tại không chính xác")
+    pw = (new_password or "").strip()
+    if len(pw) < 6:
+        raise ValueError("Mật khẩu mới phải có ít nhất 6 ký tự")
+    if pw == (old_password or "").strip():
+        raise ValueError("Mật khẩu mới phải khác mật khẩu hiện tại")
+    db_user.mat_khau_hash = hash_password(pw)
+    db.commit()
+    db.refresh(db_user)
+    return db_user
 
 
 def login_and_generate_token(db: Session, credentials: UserLogin) -> Optional[Token]:

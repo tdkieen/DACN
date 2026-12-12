@@ -261,7 +261,30 @@ def preview_card() -> rx.Component:
             width="100%",
             align="center",
         ),
-        rx.text(sm["code"] + " · " + sm["date"], font_size="12px", color=t.MUTED, margin_top="8px"),
+        rx.hstack(
+            rx.text(sm["code"], font_size="12px", color=t.MUTED),
+            rx.spacer(),
+            rx.hstack(
+                rx.text("Ngày bán:", font_size="12px", color=t.MUTED),
+                rx.input(
+                    type="date",
+                    value=S.preview_date,
+                    on_change=S.set_preview_date,
+                    disabled=S.preview_confirmed,
+                    size="1",
+                    width="142px",
+                    aria_label="Ngày ghi phiếu bán hàng",
+                ),
+                align="center",
+                gap="6px",
+                spacing="0",
+            ),
+            width="100%",
+            align="center",
+            wrap="wrap",
+            gap="8px",
+            margin_top="8px",
+        ),
         rx.vstack(rx.foreach(S.preview_lines, preview_line), spacing="0", width="100%", margin_top="8px"),
         rx.grid(
             rx.vstack(ui.eyebrow("Số ly"), rx.text(sm["cups"], font_size="18px", font_weight="700", color=t.INK), spacing="1", align_items="start"),
@@ -412,13 +435,17 @@ def recent_card() -> rx.Component:
                     ui.text_link("Xem tất cả 7 ngày", on_click=S.select_sales_week_day(""), font_size="12px"),
                     rx.fragment(),
                 ),
-                ui.secondary_button(
-                    rx.cond(S.sales_week_generating, "Đang sinh…", "Sinh đủ 7 ngày (CN → T7)"),
-                    icon="calendar-plus",
-                    on_click=S.generate_sales_week_from_sunday,
-                    disabled=S.sales_week_generating,
-                    height="34px",
-                    font_size="12.5px",
+                rx.cond(
+                    S.can_manage_store,
+                    ui.secondary_button(
+                        rx.cond(S.sales_week_generating, "Đang sinh…", "Mô phỏng 7 ngày (mẫu)"),
+                        icon="flask-conical",
+                        on_click=S.set_sales_week_confirm_open(True),
+                        disabled=S.sales_week_generating,
+                        height="34px",
+                        font_size="12.5px",
+                    ),
+                    rx.fragment(),
                 ),
                 ui.secondary_button("Tải lại", icon="rotate-cw", on_click=S.load_sales_page, height="34px", font_size="12.5px"),
                 align="center",
@@ -451,6 +478,34 @@ def recent_card() -> rx.Component:
     )
 
 
+def sim_week_confirm_dialog() -> rx.Component:
+    return rx.alert_dialog.root(
+        rx.alert_dialog.content(
+            rx.alert_dialog.title("Sinh dữ liệu bán hàng mẫu 7 ngày?"),
+            rx.alert_dialog.description(
+                "Đây là công cụ thử nghiệm dành cho Quản lý: hệ thống sẽ tạo phiếu bán hàng giả lập cho các ngày còn trống trong tuần (CN → T7) và trừ tồn kho tương ứng. "
+                "Không nên bấm khi quán đang vận hành bán hàng thật.",
+                font_size="13.5px",
+            ),
+            rx.hstack(
+                rx.alert_dialog.cancel(ui.secondary_button("Hủy")),
+                rx.alert_dialog.action(
+                    ui.primary_button(
+                        "Xác nhận tạo dữ liệu mẫu",
+                        background=t.WARNING,
+                        on_click=S.generate_sales_week_from_sunday,
+                    )
+                ),
+                justify="end",
+                gap="10px",
+                margin_top="20px",
+            ),
+        ),
+        open=S.sales_week_confirm_open,
+        on_open_change=S.set_sales_week_confirm_open,
+    )
+
+
 def sales_page() -> rx.Component:
     return layout(
         rx.vstack(
@@ -468,9 +523,13 @@ def sales_page() -> rx.Component:
                 margin_bottom="20px",
             ),
             recent_card(),
+            sim_week_confirm_dialog(),
             rx.script(
-                "new MutationObserver(()=>{const b=document.getElementById('chat-scroll');if(b){b.scrollTop=b.scrollHeight;}})"
-                ".observe(document.body,{childList:true,subtree:true});"
+                "(()=>{if(window.__chatScrollObs){window.__chatScrollObs.disconnect();}"
+                "const bind=()=>{const b=document.getElementById('chat-scroll');if(!b)return false;"
+                "const obs=new MutationObserver(()=>{b.scrollTop=b.scrollHeight;});"
+                "obs.observe(b,{childList:true,subtree:true});window.__chatScrollObs=obs;b.scrollTop=b.scrollHeight;return true;};"
+                "if(!bind()){setTimeout(bind,300);}})();"
             ),
             spacing="0",
             width="100%",

@@ -31,13 +31,25 @@ def alert_banner() -> rx.Component:
         rx.hstack(
             rx.vstack(
                 rx.text("Cần chú ý: " + State.shortage_names + " đang dưới điểm đặt hàng lại.", font_size="13px", font_weight="600", color=t.DANGER),
-                rx.text("AI đã chuẩn bị đề xuất bổ sung. Hãy xem xét trước khi đặt hàng.", font_size="12px", color="#D1665C"),
+                rx.text(
+                    rx.cond(
+                        State.pending_proposals_count > 0,
+                        "Đã có " + State.pending_proposals_count.to_string() + " phiếu đề xuất chờ duyệt. Hãy xem xét trước khi đặt hàng.",
+                        "Chưa có phiếu đề xuất chờ duyệt — hãy bấm “Tạo đề xuất với AI” hoặc vào Kho xem mức cần đặt thêm.",
+                    ),
+                    font_size="12px",
+                    color="#D1665C",
+                ),
                 spacing="0",
                 gap="5px",
                 align_items="start",
             ),
             rx.spacer(),
-            ui.text_link("Xem đề xuất  →", href="/proposals", color=t.DANGER, font_size="12px"),
+            rx.cond(
+                State.pending_proposals_count > 0,
+                ui.text_link("Xem đề xuất  →", href="/proposals", color=t.DANGER, font_size="12px"),
+                ui.text_link("Xem kho ngay  →", href="/inventory", color=t.DANGER, font_size="12px"),
+            ),
             width="100%",
             align="center",
             padding="12px 20px",
@@ -159,7 +171,7 @@ def watchlist() -> rx.Component:
             margin_bottom="18px",
         ),
         rx.box(
-            ui.table_header(WATCH_COLS, height="37px"),
+            ui.table_header_terms(WATCH_COLS, height="37px"),
             rx.foreach(State.watchlist_rows, watch_row),
             overflow_x="auto",
             width="100%",
@@ -216,18 +228,82 @@ def pipeline() -> rx.Component:
     )
 
 
+def store_pulse_row() -> rx.Component:
+    """Chỉ số vận hành hằng ngày cho chủ quán: Doanh thu hôm nay, Giá trị tồn kho và Lô sắp hết hạn."""
+    def pulse_card(icon_name: str, title: str, value, hint, href: str, accent: str) -> rx.Component:
+        return rx.link(
+            ui.card(
+                rx.hstack(
+                    rx.center(
+                        rx.icon(icon_name, size=18, color=accent),
+                        width="36px",
+                        height="36px",
+                        border_radius="8px",
+                        background=t.SURFACE_MUTED,
+                        flex_shrink="0",
+                    ),
+                    rx.vstack(
+                        rx.text(title, font_size="12px", font_weight="500", color=t.MUTED),
+                        rx.text(value, font_size="20px", font_weight="700", color=t.INK, line_height="26px"),
+                        rx.text(hint, font_size="11.5px", color=accent),
+                        spacing="0",
+                        gap="2px",
+                        align_items="start",
+                    ),
+                    align="center",
+                    gap="14px",
+                    width="100%",
+                ),
+                padding="14px 18px",
+                _hover={"border_color": t.PRIMARY},
+            ),
+            href=href,
+            underline="none",
+            width="100%",
+        )
+
+    return rx.grid(
+        pulse_card("banknote", "Doanh thu bán hàng hôm nay", State.kpi_today_revenue, State.kpi_today_cups_hint, "/ban-hang", t.SUCCESS),
+        pulse_card("warehouse", "Giá trị tồn kho ước tính", State.kpi_inventory_value, "Tính theo báo giá NCC & lô nhập", "/inventory", t.PRIMARY),
+        pulse_card(
+            "clock-alert",
+            "Lô hàng cần ưu tiên HSD",
+            State.kpi_expiring_batches,
+            State.kpi_expiring_hint,
+            "/inventory",
+            rx.cond(State.kpi_expiring_count > 0, t.WARNING, t.SUCCESS),
+        ),
+        columns=rx.breakpoints(initial="1", md="3"),
+        gap="20px",
+        width="100%",
+        margin_bottom="20px",
+    )
+
+
 def dashboard_page() -> rx.Component:
     return layout(
         rx.vstack(
             ui.page_title(
                 "Tổng quan tồn kho",
                 State.today_text,
-                ui.primary_button(
-                    rx.cond(State.generating, "AI đang phân tích…", "Tạo đề xuất với AI"),
-                    on_click=State.generate_ai_proposal,
-                    disabled=State.generating,
-                    width="180px",
-                    justify_content="flex-start",
+                rx.cond(
+                    State.can_run_agent,
+                    ui.primary_button(
+                        rx.cond(State.generating, "AI đang phân tích…", "Tạo đề xuất với AI"),
+                        on_click=State.generate_ai_proposal,
+                        disabled=State.generating,
+                        width="180px",
+                        justify_content="flex-start",
+                    ),
+                    rx.tooltip(
+                        ui.secondary_button(
+                            "Tạo đề xuất với AI",
+                            disabled=True,
+                            width="180px",
+                            justify_content="flex-start",
+                        ),
+                        content="Chỉ tài khoản Quản lý cửa hàng được kích hoạt AI lập phiếu đề xuất.",
+                    ),
                 ),
             ),
             rx.grid(
@@ -240,6 +316,7 @@ def dashboard_page() -> rx.Component:
                 width="100%",
                 margin_bottom="20px",
             ),
+            store_pulse_row(),
             setup_progress_card(),
             setup_wizard(),
             alert_banner(),

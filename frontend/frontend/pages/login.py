@@ -21,19 +21,14 @@ class LoginUI(rx.State):
     """Trạng thái giao diện riêng của trang đăng nhập."""
 
     show_password: bool = False
-    remember: bool = False
 
     @rx.event
     def toggle_password(self):
         self.show_password = not self.show_password
 
     @rx.event
-    def set_remember(self, val: bool):
-        self.remember = val
-
-    @rx.event
     def forgot_password(self):
-        return rx.toast.info("Vui lòng liên hệ quản trị viên để đặt lại mật khẩu.")
+        return rx.toast.info("Hãy nhờ tài khoản Quản trị hệ thống đặt lại mật khẩu tại mục Cài đặt → Tài khoản nhân viên.")
 
 
 def _badge(text: str) -> rx.Component:
@@ -200,19 +195,7 @@ def login_form() -> rx.Component:
                 margin_top="10px",
             ),
             rx.hstack(
-                rx.el.label(
-                    rx.el.input(
-                        type="checkbox",
-                        checked=LoginUI.remember,
-                        on_change=LoginUI.set_remember,
-                        style={"width": "16px", "height": "16px", "accent_color": PRIMARY, "border_radius": "4px", "margin": "0", "cursor": "pointer"},
-                    ),
-                    rx.text("Ghi nhớ đăng nhập", font_size="12px", color=MUTED, line_height="1.45"),
-                    display="flex",
-                    align_items="center",
-                    gap="11px",
-                    cursor="pointer",
-                ),
+                rx.text("Phiên đăng nhập được giữ tự động trên trình duyệt này.", font_size="12px", color=MUTED, line_height="1.45"),
                 rx.box(
                     "Quên mật khẩu?",
                     on_click=LoginUI.forgot_password,
@@ -221,11 +204,13 @@ def login_form() -> rx.Component:
                     font_weight="600",
                     color=PRIMARY,
                     cursor="pointer",
+                    white_space="nowrap",
                 ),
                 justify="between",
                 align="center",
                 width="100%",
-                margin_top="22px",
+                margin_top="18px",
+                gap="12px",
             ),
             rx.cond(
                 State.login_error != "",
@@ -276,16 +261,28 @@ def login_form() -> rx.Component:
             line_height="1.45",
             margin_top="26px",
         ),
-        # Tài khoản thử nghiệm (không có trong Figma, chỉ phục vụ demo đồ án)
-        rx.hstack(
-            rx.text("Tài khoản thử nghiệm:", font_size="11px", color=MUTED),
-            _demo_chip("Quản lý", "quanly@coffee.vn"),
-            _demo_chip("Nhân viên kho", "kho@coffee.vn"),
-            _demo_chip("Quản trị", "admin@coffee.vn"),
-            spacing="2",
-            wrap="wrap",
-            align="center",
-            margin_top="14px",
+        rx.box(
+            rx.hstack(
+                rx.text("Dùng thử nhanh:", font_size="11.5px", font_weight="600", color=INK),
+                _demo_chip("Quản lý", "quanly@coffee.vn"),
+                _demo_chip("Nhân viên kho", "kho@coffee.vn"),
+                _demo_chip("Quản trị", "admin@coffee.vn"),
+                spacing="2",
+                wrap="wrap",
+                align="center",
+            ),
+            rx.text(
+                "Quản lý: vận hành & duyệt mua · Thủ kho: nhập/xuất & nhận hàng · Quản trị: cài đặt & tạo tài khoản nhân viên.",
+                font_size="11px",
+                color=MUTED,
+                line_height="1.5",
+                margin_top="6px",
+            ),
+            padding="10px 12px",
+            background="#ffffff",
+            border=f"1px solid {BORDER}",
+            border_radius="8px",
+            margin_top="16px",
         ),
         width="100%",
         max_width="480px",
@@ -298,11 +295,13 @@ def _demo_chip(label: str, email: str) -> rx.Component:
         on_click=State.fill_demo_account(email),
         role="button",
         font_size="11px",
+        font_weight="500",
         color=PRIMARY,
         background=BADGE_BG,
-        padding="3px 8px",
+        padding="3px 9px",
         border_radius="4px",
         cursor="pointer",
+        _hover={"background": "#d6e6f5"},
     )
 
 
@@ -311,26 +310,18 @@ def login_page() -> rx.Component:
         rx.hstack(
             left_panel(),
             rx.box(
-                rx.text(
-                    "Tiếng Việt  ⌄",
-                    font_size="12px",
-                    color=MUTED,
-                    position="absolute",
-                    top="57px",
-                    right="60px",
-                ),
                 rx.center(
                     login_form(),
                     width="100%",
                     min_height="100vh",
-                    padding="80px 24px",
+                    padding="64px 24px",
                 ),
                 rx.text(
-                    "AI Procurement Agent  ·  Dữ liệu minh họa",
+                    "AI Procurement Agent  ·  Quản lý tồn kho & mua hàng cho nhà hàng F&B",
                     font_size="11px",
                     color=MUTED,
                     position="absolute",
-                    bottom="40px",
+                    bottom="32px",
                     left="0",
                     right="0",
                     text_align="center",

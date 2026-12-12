@@ -14,9 +14,10 @@ class ProposalDetailCreate(ProposalDetailBase):
     pass
 
 class ProposalDetailQtyItem(BaseModel):
-    """Một dòng điều chỉnh số lượng trong phiếu đề xuất (Tuần 8)."""
+    """Một dòng điều chỉnh số lượng và/hoặc nhà cung cấp trong phiếu đề xuất."""
     ma_chi_tiet: int
     so_luong_de_xuat: float = Field(..., ge=0, description="Số lượng đề xuất mới (>= 0)")
+    ma_nha_cung_cap: Optional[int] = Field(None, description="Đổi nhà cung cấp (tùy chọn, tự cập nhật đơn giá theo báo giá)")
 
 class ProposalDetailsUpdateRequest(BaseModel):
     """Body cho PUT /api/v1/proposals/{id}/details."""
@@ -75,6 +76,7 @@ class PurchaseOrderOut(BaseModel):
     ma_phieu_de_xuat: Optional[int] = None
     ma_nha_cung_cap: int
     ten_nha_cung_cap: Optional[str] = None
+    sdt_nha_cung_cap: Optional[str] = None
     ngay_tao: Optional[datetime] = None
     tong_tien: float
     trang_thai: str = "DA_GUI_NCC"

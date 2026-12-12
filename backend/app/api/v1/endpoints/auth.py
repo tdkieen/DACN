@@ -5,8 +5,14 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, require_roles
 from app.core.database import get_db
 from app.models.user import User
-from app.schemas.user import Token, UserCreate, UserLogin, UserOut, UserUpdate
-from app.services.auth_service import create_user, list_users, login_and_generate_token, update_user
+from app.schemas.user import ChangePasswordRequest, Token, UserCreate, UserLogin, UserOut, UserUpdate
+from app.services.auth_service import (
+    change_own_password,
+    create_user,
+    list_users,
+    login_and_generate_token,
+    update_user,
+)
 
 router = APIRouter()
 
@@ -25,6 +31,21 @@ def login(credentials: UserLogin, db: Session = Depends(get_db)):
 @router.get("/me", response_model=UserOut, summary="Thông tin người dùng hiện tại (theo JWT)")
 def get_me(current_user: User = Depends(get_current_user)):
     return UserOut.model_validate(current_user)
+
+
+@router.post("/change-password", summary="Người dùng đang đăng nhập tự đổi mật khẩu của chính mình")
+def change_password(
+    data: ChangePasswordRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        change_own_password(db, current_user, data.mat_khau_cu, data.mat_khau_moi)
+        return {"message": "Đã đổi mật khẩu thành công"}
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.get("/users", response_model=List[UserOut], summary="Danh sách tài khoản người dùng (chỉ ADMIN)")
