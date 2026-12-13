@@ -132,6 +132,7 @@ def test_glossary_covers_required_terms_with_examples():
     required_keys = {
         "rop", "safety_stock", "ton_toi_da", "mcdm", "moq",
         "lead_time", "fefo", "gia_von", "uoc_luong", "che_do_ket_hop", "bom", "pos",
+        "du_bao_het_hang", "moc_chuan_bi",
     }
     assert required_keys.issubset(gl.GLOSSARY.keys())
     for key in required_keys:
@@ -245,6 +246,65 @@ def test_part4_and_part5_qty_parsing_order_message_and_expiry_guard():
     assert "Cà phê Mộc" in msg
     assert "Ly nhựa PET" in msg
     assert "0909123456" in msg
+
+
+# ---------- Dự đoán ngày hết hàng & hướng chuẩn bị trước 5 ngày ----------
+
+def test_stockout_display_fallback_and_mock():
+    from datetime import date, timedelta
+    from frontend import stockout as so
+
+    today = date(2026, 12, 13)
+    mock = so.build_mock_stockout(prep_days=5, today=today)
+    norm = so.normalize_response(mock, prep_days=5)
+    assert norm["so_ngay_chuan_bi_truoc"] == 5
+    assert norm["so_tong_can_hanh_dong"] == 2
+    assert len(norm["danh_sach"]) == 2
+
+    first = so.display_item(norm["danh_sach"][0], prep_days=5)
+    assert first["muc_do"] == "KHAN_CAP"
+    assert first["tone"] == "danger"
+    assert first["ngay_het_fmt"] == "14/12/2026"
+    assert first["ngay_chuan_bi_fmt"] == "09/12/2026"
+    assert first["can_create_proposal"] is True
+    assert first["has_affected"] is True
+    assert len(first["steps"]) == 2
+    assert len(first["chart_data"]) == 2
+
+    # Fallback tính cục bộ từ ingredients + forecast + suppliers
+    ings = [
+        {"ma_nguyen_lieu": 1, "ten_nguyen_lieu": "Robusta", "danh_muc": "Cà phê", "don_vi_tinh": "kg", "ton_kho_hien_tai": 0, "muc_ton_an_toan": 5, "diem_dat_hang_lai_rop": 15, "nhu_cau_du_bao_7ngay": 35, "trang_thai": True},
+        {"ma_nguyen_lieu": 2, "ten_nguyen_lieu": "Arabica", "danh_muc": "Cà phê", "don_vi_tinh": "kg", "ton_kho_hien_tai": 20, "muc_ton_an_toan": 5, "diem_dat_hang_lai_rop": 15, "nhu_cau_du_bao_7ngay": 35, "trang_thai": True},
+        {"ma_nguyen_lieu": 3, "ten_nguyen_lieu": "Trà Đen", "danh_muc": "Trà", "don_vi_tinh": "kg", "ton_kho_hien_tai": 60, "muc_ton_an_toan": 5, "diem_dat_hang_lai_rop": 10, "nhu_cau_du_bao_7ngay": 14, "trang_thai": True},
+        {"ma_nguyen_lieu": 4, "ten_nguyen_lieu": "Hàng mới", "danh_muc": "Khác", "don_vi_tinh": "kg", "ton_kho_hien_tai": 10, "muc_ton_an_toan": 2, "diem_dat_hang_lai_rop": 2, "nhu_cau_du_bao_7ngay": 0, "trang_thai": True},
+    ]
+    fcs = [
+        {"ma_nguyen_lieu": 1, "tong_nhu_cau_7ngay": 35, "trung_binh_ngay": 5.0, "phuong_phap": "Ensemble_HW_Ridge"},
+        {"ma_nguyen_lieu": 2, "tong_nhu_cau_7ngay": 35, "trung_binh_ngay": 5.0, "phuong_phap": "Ensemble_HW_Ridge"},
+        {"ma_nguyen_lieu": 3, "tong_nhu_cau_7ngay": 14, "trung_binh_ngay": 2.0, "phuong_phap": "Ensemble_HW_Ridge"},
+    ]
+    sups = [
+        {
+            "ma_nha_cung_cap": 1, "ten_nha_cung_cap": "NCC Cà phê", "trang_thai": True,
+            "diem_uy_tin": 4.8, "diem_chat_luong": 4.8,
+            "quotations": [
+                {"ma_nguyen_lieu": 1, "don_gia": 150000, "thoi_gian_giao_hang": 2, "so_luong_dat_toi_thieu": 5},
+                {"ma_nguyen_lieu": 2, "don_gia": 250000, "thoi_gian_giao_hang": 2, "so_luong_dat_toi_thieu": 5},
+            ],
+        }
+    ]
+    fb = so.build_fallback(ings, fcs, sups, prep_days=5, today=today)
+    by_id = {x["ma_nguyen_lieu"]: so.display_item(x, prep_days=5) for x in fb["danh_sach"]}
+    assert by_id[1]["muc_do"] == "DA_HET"
+    assert by_id[1]["ngay_het_fmt"] == "13/12/2026"
+    assert by_id[2]["muc_do"] == "CAN_CHUAN_BI"
+    assert by_id[2]["ngay_het_fmt"] == (today + timedelta(days=4)).strftime("%d/%m/%Y")
+    assert by_id[2]["ngay_chuan_bi_fmt"] == (today - timedelta(days=1)).strftime("%d/%m/%Y")
+    assert by_id[3]["muc_do"] == "AN_TOAN"
+    assert by_id[3]["show_add_quote"] is True
+    assert by_id[4]["muc_do"] == "CHUA_CO_DU_LIEU"
+    assert by_id[4]["has_date"] is False
+
 
 
 

@@ -31,7 +31,7 @@ import json
 import math
 import os
 import time
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 import requests
@@ -42,9 +42,13 @@ from app.models.forecast import DemandForecast, KetQuaDanhGiaMoHinh
 from app.models.ingredient import Ingredient
 from app.models.inventory import Batch
 from app.models.proposal import NhatKyAiAgent, ProposalDetail, PurchaseOrder, PurchaseProposal
+from app.models.recipe import MenuItem, RecipeBOM
 from app.models.supplier import Supplier, SupplierQuotation
 from app.schemas.bo_sung import (
+    BuocChuanBiOut,
     BuocGoiToolAgentOut,
+    DiemTonKhoDuKienOut,
+    DuBaoHetHangItemOut,
     KeHoachBoSungNguyenLieuOut,
     KetQuaAiAgentOut,
     KienTrucMultiModelOut,
@@ -52,6 +56,7 @@ from app.schemas.bo_sung import (
     NhatKyAiAgentChiTietOut,
     NhatKyAiAgentOut,
     ThanhPhanMoHinhAiOut,
+    TongHopDuBaoHetHangOut,
     YeuCauChayAiAgent,
     YeuCauTaoDeXuatBoSung,
 )
@@ -123,13 +128,13 @@ def _lam_tron_luong_dat_theo_moq_va_don_vi(
     return ket_qua, da_ap_dung_moq
 
 
-def _lay_thong_tin_du_bao_7_ngay_ml(
+def _lay_lich_tieu_hao_du_bao_theo_ngay(
     db: Session,
     ingredient: Ingredient,
-) -> Tuple[float, float, str, float, float]:
+) -> Tuple[Dict[date, float], Dict[int, float], float, float, str, float, float]:
     """
-    Truy xuất dự báo 7 ngày từ Tầng 1 (Time-Series ML Models Tuần 6):
-    Trả về: (tong_7_ngay, tb_ngay, ten_mo_hinh, do_tin_cay_pct, bien_do_ci95_tb_ngay)
+    Truy xuất dự báo từng ngày 7 ngày tới từ Tầng 1 (Time-Series ML Models Tuần 6) hoặc ước lượng BOM.
+    Trả về: (forecast_by_date, demand_by_dow, tong_7_ngay, tb_ngay, ten_mo_hinh, do_tin_cay_pct, bien_do_ci95_tb_ngay)
     """
     today = date.today()
     forecasts = (
@@ -154,7 +159,15 @@ def _lay_thong_tin_du_bao_7_ngay_ml(
         )
         forecasts = list(reversed(forecasts))
 
+    forecast_by_date: Dict[date, float] = {}
+    demand_by_dow: Dict[int, float] = {}
+
     if forecasts:
+        for f in forecasts:
+            qty = max(0.0, float(f.so_luong_du_bao or 0.0))
+            if f.ngay_du_bao:
+                forecast_by_date[f.ngay_du_bao] = qty
+                demand_by_dow[f.ngay_du_bao.weekday()] = qty
         tong_7_ngay = sum(float(f.so_luong_du_bao or 0.0) for f in forecasts)
         tb_ngay = tong_7_ngay / max(len(forecasts), 1)
         ten_mo_hinh = forecasts[0].phuong_phap or "Ensemble_HW_Ridge"
@@ -180,7 +193,9 @@ def _lay_thong_tin_du_bao_7_ngay_ml(
             bien_do_ci95_tb = tb_ngay * 0.15
     else:
         # Nguyên liệu mới chưa có dòng dự báo: ưu tiên số ly ước lượng quy đổi BOM, không bịa Ensemble_HW_Ridge (90%)
+        from app.services.dich_vu_dinh_muc_bom import HE_SO_THU_TRONG_TUAN
         from app.services.dich_vu_du_bao_ai import tinh_uoc_luong_tieu_hao_ngay_tu_bom
+
         bom_est = tinh_uoc_luong_tieu_hao_ngay_tu_bom(db).get(ingredient.ma_nguyen_lieu, 0.0)
         if bom_est > 0:
             tb_ngay = float(bom_est)
@@ -188,6 +203,12 @@ def _lay_thong_tin_du_bao_7_ngay_ml(
             ten_mo_hinh = "UocLuong_BOM"
             do_tin_cay_pct = 75.0
             bien_do_ci95_tb = tb_ngay * 0.2
+            avg_dow = sum(HE_SO_THU_TRONG_TUAN.values()) / len(HE_SO_THU_TRONG_TUAN)
+            for dow, factor in HE_SO_THU_TRONG_TUAN.items():
+                demand_by_dow[dow] = max(0.0, tb_ngay * (factor / avg_dow))
+            for d_off in range(1, 8):
+                target_d = today + timedelta(days=d_off)
+                forecast_by_date[target_d] = demand_by_dow.get(target_d.weekday(), tb_ngay)
         else:
             tb_ngay = 0.0
             tong_7_ngay = 0.0
@@ -196,12 +217,28 @@ def _lay_thong_tin_du_bao_7_ngay_ml(
             bien_do_ci95_tb = 0.0
 
     return (
+        forecast_by_date,
+        demand_by_dow,
         round(tong_7_ngay, 2),
         round(tb_ngay, 2),
         ten_mo_hinh,
         do_tin_cay_pct,
         round(bien_do_ci95_tb, 3),
     )
+
+
+def _lay_thong_tin_du_bao_7_ngay_ml(
+    db: Session,
+    ingredient: Ingredient,
+) -> Tuple[float, float, str, float, float]:
+    """
+    Truy xuất dự báo 7 ngày từ Tầng 1 (Time-Series ML Models Tuần 6):
+    Trả về: (tong_7_ngay, tb_ngay, ten_mo_hinh, do_tin_cay_pct, bien_do_ci95_tb_ngay)
+    """
+    _, _, tong_7_ngay, tb_ngay, ten_mo_hinh, do_tin_cay_pct, bien_do_ci95_tb = (
+        _lay_lich_tieu_hao_du_bao_theo_ngay(db, ingredient)
+    )
+    return tong_7_ngay, tb_ngay, ten_mo_hinh, do_tin_cay_pct, bien_do_ci95_tb
 
 
 def _kiem_tra_lo_sap_het_han_fefo(db: Session, ingredient_id: int, don_vi_tinh: str) -> Optional[str]:
@@ -350,21 +387,770 @@ def _tao_ly_do_chon_ncc(
     return text
 
 
+def _fmt_ngay_vn(d: Optional[date]) -> str:
+    return d.strftime("%d/%m/%Y") if d else "—"
+
+
+def _fmt_ngay_ngan(d: Optional[date]) -> str:
+    return d.strftime("%d/%m") if d else "—"
+
+
+def _lay_lich_don_hang_va_thuc_don(
+    db: Session,
+) -> Tuple[Dict[int, Dict[str, Any]], Dict[int, List[str]]]:
+    """
+    Tổng hợp 1 lần cho toàn bộ nguyên liệu:
+    - Lịch hàng đang giao theo ngày dự kiến (phân biệt đơn đúng hạn và đơn trễ hẹn)
+    - Số lượng đang nằm trong phiếu đề xuất CHO_DUYET / DA_SUA
+    - Danh sách món đồ uống đang bán có dùng nguyên liệu đó (từ định mức BOM)
+    """
+    today = date.today()
+    info_by_ing: Dict[int, Dict[str, Any]] = {}
+
+    def _slot(ma_nl: int) -> Dict[str, Any]:
+        if ma_nl not in info_by_ing:
+            info_by_ing[ma_nl] = {
+                "incoming_schedule": {},
+                "total_incoming": 0.0,
+                "earliest_arrival": None,
+                "active_order_codes": [],
+                "overdue_order_codes": [],
+                "pending_qty": 0.0,
+            }
+        return info_by_ing[ma_nl]
+
+    # 1. Phiếu đề xuất đang chờ duyệt / đã sửa
+    pending_rows = (
+        db.query(ProposalDetail.ma_nguyen_lieu, ProposalDetail.so_luong_de_xuat)
+        .join(PurchaseProposal, ProposalDetail.ma_phieu_de_xuat == PurchaseProposal.ma_phieu_de_xuat)
+        .filter(
+            PurchaseProposal.trang_thai.in_(["CHO_DUYET", "DA_SUA"]),
+            ProposalDetail.so_luong_de_xuat > 0,
+        )
+        .all()
+    )
+    for ma_nl, qty in pending_rows:
+        s = _slot(int(ma_nl))
+        s["pending_qty"] = round(s["pending_qty"] + float(qty or 0.0), 2)
+
+    # 2. Đơn mua hàng đang giao / đã gửi NCC
+    active_orders = (
+        db.query(PurchaseOrder)
+        .filter(PurchaseOrder.trang_thai.in_(["DA_GUI_NCC", "DANG_GIAO"]))
+        .all()
+    )
+    for o in active_orders:
+        if o.ma_phieu_de_xuat is None:
+            continue
+        order_code = f"DMH-{o.ma_don_mua:04d}"
+        eta_date: Optional[date] = None
+        if o.ngay_giao_du_kien:
+            eta_date = (
+                o.ngay_giao_du_kien.date()
+                if isinstance(o.ngay_giao_du_kien, datetime)
+                else o.ngay_giao_du_kien
+            )
+        is_overdue = bool(eta_date is not None and eta_date < today)
+
+        lines = (
+            db.query(ProposalDetail)
+            .filter(
+                ProposalDetail.ma_phieu_de_xuat == o.ma_phieu_de_xuat,
+                ProposalDetail.ma_nha_cung_cap == o.ma_nha_cung_cap,
+                ProposalDetail.so_luong_de_xuat > 0,
+            )
+            .all()
+        )
+        for line in lines:
+            qty = float(line.so_luong_de_xuat or 0.0)
+            if qty <= 0:
+                continue
+            s = _slot(int(line.ma_nguyen_lieu))
+            s["total_incoming"] = round(s["total_incoming"] + qty, 2)
+            if order_code not in s["active_order_codes"]:
+                s["active_order_codes"].append(order_code)
+            if is_overdue:
+                if order_code not in s["overdue_order_codes"]:
+                    s["overdue_order_codes"].append(order_code)
+            else:
+                # Chỉ đưa các đơn chưa trễ hẹn vào lịch cộng hàng dự kiến (nếu chưa có ngày giao thì ước tính +2 ngày)
+                sched_day = eta_date if (eta_date and eta_date >= today) else (today + timedelta(days=2))
+                s["incoming_schedule"][sched_day] = round(s["incoming_schedule"].get(sched_day, 0.0) + qty, 2)
+                if s["earliest_arrival"] is None or sched_day < s["earliest_arrival"]:
+                    s["earliest_arrival"] = sched_day
+
+    # 3. Các món đồ uống đang bán bị ảnh hưởng nếu thiếu nguyên liệu (BOM)
+    affected_menus: Dict[int, List[str]] = {}
+    bom_rows = (
+        db.query(RecipeBOM.ma_nguyen_lieu, MenuItem.ten_mon)
+        .join(MenuItem, MenuItem.ma_mon == RecipeBOM.ma_mon)
+        .filter(MenuItem.trang_thai == True, RecipeBOM.so_luong_tieu_hao > 0)
+        .order_by(MenuItem.ma_mon.asc())
+        .all()
+    )
+    for ma_nl, ten_mon in bom_rows:
+        lst = affected_menus.setdefault(int(ma_nl), [])
+        if ten_mon and ten_mon not in lst:
+            lst.append(str(ten_mon))
+
+    return info_by_ing, affected_menus
+
+
+def _mo_phong_ngay_het_hang(
+    today: date,
+    ton_hien_tai: float,
+    forecast_by_date: Dict[date, float],
+    demand_by_dow: Dict[int, float],
+    avg_daily: float,
+    rop: float,
+    incoming_schedule: Optional[Dict[date, float]] = None,
+    max_sim_days: int = 60,
+    chart_days: int = 12,
+) -> Tuple[Optional[float], Optional[date], List[DiemTonKhoDuKienOut]]:
+    """
+    Mô phỏng tiêu hao từng ngày (giữ đúng biến động cuối tuần từ mô hình ML 7 ngày) để xác định:
+    - `so_ngay_con_lai`: số ngày tồn kho còn đủ đáp ứng (làm tròn 1 chữ số thập phân)
+    - `ngay_het_hang`: ngày cụ thể dự đoán tồn kho chạm mức 0
+    - `du_lieu_ton_du_kien_ngay`: chuỗi điểm tồn kho cuối ngày cho biểu đồ diễn biến tồn kho
+    """
+    if avg_daily <= 1e-9:
+        return None, None, []
+
+    remaining = max(0.0, float(ton_hien_tai))
+    chart: List[DiemTonKhoDuKienOut] = [
+        DiemTonKhoDuKienOut(
+            ngay=today,
+            nhan_ngay="Hôm nay",
+            tieu_hao_du_kien=0.0,
+            hang_ve_du_kien=0.0,
+            ton_cuoi_ngay=round(remaining, 2),
+            diem_rop=round(rop, 2),
+        )
+    ]
+
+    if remaining <= 1e-9:
+        # Đã hết hàng tại thời điểm hiện tại
+        for offset in range(1, min(chart_days, 7) + 1):
+            d = today + timedelta(days=offset)
+            daily_use = forecast_by_date.get(d, demand_by_dow.get(d.weekday(), avg_daily))
+            if daily_use <= 0:
+                daily_use = avg_daily
+            inc = float((incoming_schedule or {}).get(d, 0.0))
+            remaining = max(0.0, remaining + inc - daily_use)
+            chart.append(
+                DiemTonKhoDuKienOut(
+                    ngay=d,
+                    nhan_ngay=_fmt_ngay_ngan(d),
+                    tieu_hao_du_kien=round(daily_use, 2),
+                    hang_ve_du_kien=round(inc, 2),
+                    ton_cuoi_ngay=round(remaining, 2),
+                    diem_rop=round(rop, 2),
+                )
+            )
+        return 0.0, today, chart
+
+    # Hàng dự kiến giao ngay trong hôm nay (chỉ tính khi còn tồn hoặc cho mô phỏng có tính hàng đang về)
+    same_day_inc = float((incoming_schedule or {}).get(today, 0.0))
+    if same_day_inc > 0:
+        remaining += same_day_inc
+        chart[0].hang_ve_du_kien = round(same_day_inc, 2)
+        chart[0].ton_cuoi_ngay = round(remaining, 2)
+
+    days_left: Optional[float] = None
+    stockout_date: Optional[date] = None
+    post_zero_points = 0
+
+    for offset in range(1, max_sim_days + 1):
+        d = today + timedelta(days=offset)
+        daily_use = forecast_by_date.get(d, demand_by_dow.get(d.weekday(), avg_daily))
+        if daily_use <= 0:
+            daily_use = avg_daily
+        inc = float((incoming_schedule or {}).get(d, 0.0))
+
+        if stockout_date is None:
+            avail = remaining + inc
+            if avail <= daily_use + 1e-9:
+                frac = max(0.0, min(1.0, avail / daily_use))
+                days_left = round((offset - 1) + frac, 1)
+                stockout_date = d
+                remaining = 0.0
+            else:
+                remaining = avail - daily_use
+        else:
+            remaining = max(0.0, remaining + inc - daily_use)
+            post_zero_points += 1
+
+        if offset <= chart_days:
+            has_later_inc = any(
+                k > d and v > 0 for k, v in (incoming_schedule or {}).items()
+            )
+            if stockout_date is None or post_zero_points <= 2 or inc > 0 or has_later_inc:
+                chart.append(
+                    DiemTonKhoDuKienOut(
+                        ngay=d,
+                        nhan_ngay=_fmt_ngay_ngan(d),
+                        tieu_hao_du_kien=round(daily_use, 2),
+                        hang_ve_du_kien=round(inc, 2),
+                        ton_cuoi_ngay=round(remaining, 2),
+                        diem_rop=round(rop, 2),
+                    )
+                )
+
+        if stockout_date is not None and offset >= chart_days:
+            break
+
+    if stockout_date is None:
+        extra_days = remaining / avg_daily
+        days_left = round(max_sim_days + extra_days, 1)
+        capped_days = min(max(1, int(math.ceil(days_left))), 3650)
+        stockout_date = today + timedelta(days=capped_days)
+
+    return days_left, stockout_date, chart
+
+
+def _phan_loai_khan_cap_het_hang(
+    ton_hien_tai: float,
+    so_ngay_con_lai: Optional[float],
+    lead_time: int,
+    so_ngay_chuan_bi: int,
+) -> str:
+    """Phân loại mức độ khẩn cấp so với mốc chuẩn bị trước N ngày (mặc định 5 ngày)."""
+    if so_ngay_con_lai is None:
+        return "CHUA_CO_DU_LIEU"
+    if ton_hien_tai <= 1e-9 or so_ngay_con_lai <= 0.0:
+        return "DA_HET"
+    urgent_cutoff = max(float(lead_time), 2.0)
+    if so_ngay_con_lai <= urgent_cutoff:
+        return "KHAN_CAP"
+    if so_ngay_con_lai <= float(so_ngay_chuan_bi):
+        return "CAN_CHUAN_BI"
+    if so_ngay_con_lai <= float(so_ngay_chuan_bi + 5):
+        return "SAP_CHUAN_BI"
+    return "AN_TOAN"
+
+
+def _xay_dung_huong_chuan_bi(
+    today: date,
+    so_ngay_chuan_bi: int,
+    ten_nguyen_lieu: str,
+    don_vi: str,
+    ton_hien_tai: float,
+    hang_dang_ve: float,
+    ngay_hang_ve: Optional[date],
+    overdue_orders: List[str],
+    so_luong_cho_duyet: float,
+    tong_7_ngay: float,
+    ten_mo_hinh: str,
+    lead_time: int,
+    so_luong_de_xuat: float,
+    da_moq: bool,
+    thanh_tien: float,
+    best_ncc: Optional[NhaCungCapChonOut],
+    so_ngay_con_lai: Optional[float],
+    ngay_het: Optional[date],
+    ngay_het_ton: Optional[date],
+    ngay_chuan_bi: Optional[date],
+    ngay_han_chot: Optional[date],
+    so_ngay_den_moc: Optional[int],
+    muc_do: str,
+    mon_bi_anh_huong: List[str],
+    canh_bao_fefo: Optional[str],
+) -> Tuple[str, List[BuocChuanBiOut]]:
+    """Sinh tóm tắt ngắn gọn và lộ trình hướng chuẩn bị chi tiết trước N ngày (mặc định 5 ngày)."""
+
+    def _trang_thai_buoc(moc: Optional[date]) -> str:
+        if moc is None:
+            return "DU_KIEN"
+        delta = (moc - today).days
+        if delta < 0:
+            return "QUA_HAN"
+        if delta == 0:
+            return "THUC_HIEN_NGAY"
+        if delta <= 2:
+            return "SAP_TOI"
+        return "DU_KIEN"
+
+    if muc_do == "CHUA_CO_DU_LIEU" or ngay_het is None:
+        tom_tat = (
+            "Chưa dự đoán được ngày hết do chưa có dữ liệu tiêu thụ. "
+            "Hãy gắn nguyên liệu vào công thức Thực đơn hoặc nhập Số ly ước lượng mỗi ngày."
+        )
+        buoc = [
+            BuocChuanBiOut(
+                moc_ngay=today,
+                moc_truoc_het_ngay=so_ngay_chuan_bi,
+                nhan_moc="Thiết lập ban đầu",
+                tieu_de="Gắn nguyên liệu vào công thức món (BOM)",
+                chi_tiet=(
+                    f"Vào trang Thực đơn để khai báo định lượng '{ten_nguyen_lieu}' cho các món đồ uống "
+                    "nhằm tự động tính tốc độ tiêu thụ thực tế."
+                ),
+                trang_thai="THUC_HIEN_NGAY",
+            ),
+            BuocChuanBiOut(
+                moc_ngay=today,
+                moc_truoc_het_ngay=0,
+                nhan_moc="Hoặc ước lượng nhanh",
+                tieu_de="Nhập số ly bán ước lượng mỗi ngày",
+                chi_tiet=(
+                    "Tại trang Dự báo nhu cầu, nhập số ly bán dự kiến mỗi ngày để hệ thống ngay lập tức "
+                    f"dự đoán ngày hết hàng và lập mốc chuẩn bị trước {so_ngay_chuan_bi} ngày."
+                ),
+                trang_thai="DU_KIEN",
+            ),
+        ]
+        return tom_tat, buoc
+
+    ncc_name = best_ncc.ten_nha_cung_cap if best_ncc else "nhà cung cấp (chưa có báo giá)"
+    qty_str = f"{_vn(so_luong_de_xuat)} {don_vi}"
+    cost_str = _money(thanh_tien) if thanh_tien > 0 else "chưa có báo giá"
+    menus_snippet = (
+        f"{len(mon_bi_anh_huong)} món ({', '.join(mon_bi_anh_huong[:3])}"
+        + ("…" if len(mon_bi_anh_huong) > 3 else "")
+        + ")"
+        if mon_bi_anh_huong
+        else ""
+    )
+
+    # Cảnh báo khoảng trống giao hàng nếu đơn đang giao dự kiến về trễ hơn ngày tồn tại kho chạm 0
+    gap_warning = ""
+    if hang_dang_ve > 0 and ngay_hang_ve and ngay_het_ton and ngay_hang_ve > ngay_het_ton:
+        gap_days = (ngay_hang_ve - ngay_het_ton).days
+        gap_warning = (
+            f" Lưu ý: đơn đang giao dự kiến về {_fmt_ngay_ngan(ngay_hang_ve)} "
+            f"(trễ {gap_days} ngày so với ngày cạn tồn tại kho {_fmt_ngay_ngan(ngay_het_ton)}), "
+            "cần liên hệ NCC đẩy sớm lịch giao hoặc chuẩn bị nguồn nhập dự phòng."
+        )
+    elif overdue_orders:
+        gap_warning = (
+            f" Đơn {', '.join(overdue_orders[:2])} đang trễ hẹn giao — cần gọi điện xác nhận lại với NCC ngay hôm nay."
+        )
+
+    # ---- Lộ trình 4 bước chuẩn bị trước N ngày (mặc định 5 ngày) ----
+    buoc_1_ngay = ngay_chuan_bi
+    buoc_2_truoc = min(so_ngay_chuan_bi, max(lead_time + 1, min(so_ngay_chuan_bi - 1, 3)))
+    if buoc_2_truoc <= lead_time:
+        buoc_2_truoc = min(so_ngay_chuan_bi, lead_time + 1)
+    buoc_2_ngay = ngay_het - timedelta(days=buoc_2_truoc)
+    buoc_3_ngay = ngay_han_chot
+    buoc_4_ngay = ngay_het - timedelta(days=1)
+
+    chi_tiet_b1 = (
+        f"Kiểm kê thực tế kho (hệ thống ghi nhận {_vn(ton_hien_tai)} {don_vi}, "
+        f"mô hình {ten_mo_hinh} dự báo 7 ngày tới dùng {_vn(tong_7_ngay)} {don_vi})."
+    )
+    if hang_dang_ve > 0 and ngay_hang_ve:
+        chi_tiet_b1 += f" Đối chiếu {_vn(hang_dang_ve)} {don_vi} đang trên đường về (dự kiến {_fmt_ngay_ngan(ngay_hang_ve)})."
+    if canh_bao_fefo:
+        chi_tiet_b1 += f" {canh_bao_fefo} — ưu tiên dùng lô gần hạn trước khi nhập thêm."
+    if gap_warning:
+        chi_tiet_b1 += gap_warning
+
+    if so_luong_cho_duyet > 0:
+        tieu_de_b2 = f"Duyệt phiếu đề xuất đang chờ ({_vn(so_luong_cho_duyet)} {don_vi})"
+        chi_tiet_b2 = (
+            f"Đã có {_vn(so_luong_cho_duyet)} {don_vi} trong phiếu đề xuất CHỜ DUYỆT. "
+            f"Quản lý kiểm tra và phê duyệt trước ngày {_fmt_ngay_ngan(buoc_3_ngay)} để tránh đặt trùng."
+        )
+    elif best_ncc:
+        tieu_de_b2 = f"Lập & duyệt phiếu đề xuất {qty_str}"
+        moq_txt = f" (đã chuẩn hóa theo MOQ {_vn(best_ncc.so_luong_dat_toi_thieu)} {don_vi})" if da_moq else ""
+        chi_tiet_b2 = (
+            f"Tạo phiếu đề xuất (CHỜ DUYỆT) chọn {ncc_name} — điểm tổng hợp {_vn(best_ncc.diem_tong_hop_mcdm, 1)}/100, "
+            f"đơn giá {_money(best_ncc.don_gia)}/{don_vi}, ngân sách dự kiến {cost_str}{moq_txt}."
+        )
+    else:
+        tieu_de_b2 = "Cập nhật báo giá nhà cung cấp"
+        chi_tiet_b2 = (
+            f"Nguyên liệu chưa có báo giá NCC đang hoạt động. Cần thêm báo giá tại trang Nhà cung cấp "
+            f"để lập phiếu đề xuất {qty_str} trước hạn đặt hàng."
+        )
+
+    if best_ncc:
+        tieu_de_b3 = f"Hạn chót gửi đơn cho NCC (giao {lead_time} ngày)"
+        chi_tiet_b3 = (
+            f"Chậm nhất ngày {_fmt_ngay_vn(buoc_3_ngay)} phải gửi đơn đặt hàng cho {ncc_name} "
+            f"(thời gian giao {lead_time} ngày) để hàng về kho kịp trước ngày dự đoán hết {_fmt_ngay_vn(ngay_het)}."
+        )
+    else:
+        tieu_de_b3 = f"Hạn chót đặt hàng (ước tính giao {lead_time} ngày)"
+        chi_tiet_b3 = (
+            f"Chậm nhất ngày {_fmt_ngay_vn(buoc_3_ngay)} phải chốt đặt hàng và xác nhận lịch giao "
+            f"để hàng kịp về trước ngày {_fmt_ngay_vn(ngay_het)}."
+        )
+
+    chi_tiet_b4 = (
+        f"Nhắc NCC xác nhận khung giờ giao hàng, sắp xếp kho đón lô mới và xuất dùng lô cũ trước (FEFO)."
+    )
+    if menus_snippet:
+        chi_tiet_b4 += f" Nếu thiếu hàng sẽ ảnh hưởng trực tiếp {menus_snippet} — chuẩn bị phương án dự phòng quầy pha chế."
+
+    cac_buoc = [
+        BuocChuanBiOut(
+            moc_ngay=buoc_1_ngay,
+            moc_truoc_het_ngay=so_ngay_chuan_bi,
+            nhan_moc=f"Trước {so_ngay_chuan_bi} ngày · {_fmt_ngay_ngan(buoc_1_ngay)}",
+            tieu_de=(
+                "Kiểm tra tồn khẩn & rà soát nguồn nhập ngay"
+                if muc_do in ("DA_HET", "KHAN_CAP")
+                else "Kiểm kê tồn thực tế & rà soát nguồn cung"
+            ),
+            chi_tiet=chi_tiet_b1,
+            trang_thai=_trang_thai_buoc(buoc_1_ngay),
+        ),
+        BuocChuanBiOut(
+            moc_ngay=buoc_2_ngay,
+            moc_truoc_het_ngay=buoc_2_truoc,
+            nhan_moc=f"Trước {buoc_2_truoc} ngày · {_fmt_ngay_ngan(buoc_2_ngay)}",
+            tieu_de=tieu_de_b2,
+            chi_tiet=chi_tiet_b2,
+            trang_thai=_trang_thai_buoc(buoc_2_ngay),
+        ),
+        BuocChuanBiOut(
+            moc_ngay=buoc_3_ngay,
+            moc_truoc_het_ngay=lead_time,
+            nhan_moc=f"Hạn chót đặt · {_fmt_ngay_ngan(buoc_3_ngay)}",
+            tieu_de=tieu_de_b3,
+            chi_tiet=chi_tiet_b3,
+            trang_thai=_trang_thai_buoc(buoc_3_ngay),
+        ),
+        BuocChuanBiOut(
+            moc_ngay=buoc_4_ngay,
+            moc_truoc_het_ngay=1,
+            nhan_moc=f"Trước 1 ngày · {_fmt_ngay_ngan(buoc_4_ngay)}",
+            tieu_de="Xác nhận giao hàng & dự phòng quầy pha chế",
+            chi_tiet=chi_tiet_b4,
+            trang_thai=_trang_thai_buoc(buoc_4_ngay),
+        ),
+    ]
+
+    # ---- Câu tóm tắt hướng chuẩn bị hiển thị trên bảng chính ----
+    if muc_do == "DA_HET":
+        if best_ncc:
+            tom_tat = (
+                f"Đã hết hàng tại kho! Cần đặt gấp {qty_str} từ {ncc_name} ({cost_str}, giao {lead_time} ngày) "
+                + (f"và chuẩn bị phương án thay thế cho {menus_snippet}." if menus_snippet else "và tìm nguồn nhập nhanh tại chỗ.")
+            )
+        else:
+            tom_tat = "Đã hết hàng tại kho và chưa có báo giá NCC! Cần nhập bổ sung khẩn và thêm báo giá NCC ngay."
+    elif muc_do == "KHAN_CAP":
+        if so_luong_cho_duyet > 0:
+            tom_tat = (
+                f"Khẩn cấp (còn ~{_vn(so_ngay_con_lai, 1)} ngày, quá mốc {so_ngay_chuan_bi} ngày). "
+                f"Duyệt ngay phiếu đang chờ ({_vn(so_luong_cho_duyet)} {don_vi}) để kịp giao trong {lead_time} ngày."
+            )
+        elif overdue_orders:
+            tom_tat = (
+                f"Khẩn cấp (còn ~{_vn(so_ngay_con_lai, 1)} ngày). Giục giao đơn trễ hẹn {', '.join(overdue_orders[:2])} "
+                f"hoặc đặt bổ sung {qty_str} từ {ncc_name} ngay hôm nay."
+            )
+        elif best_ncc:
+            tom_tat = (
+                f"Quá mốc chuẩn bị {so_ngay_chuan_bi} ngày (chỉ còn ~{_vn(so_ngay_con_lai, 1)} ngày). "
+                f"Chốt đặt ngay {qty_str} từ {ncc_name} ({cost_str}) hôm nay để kịp trước {_fmt_ngay_ngan(ngay_het)}."
+            )
+        else:
+            tom_tat = (
+                f"Khẩn cấp (còn ~{_vn(so_ngay_con_lai, 1)} ngày) nhưng chưa có báo giá NCC. "
+                f"Thêm báo giá và đặt {qty_str} ngay hôm nay."
+            )
+    elif muc_do == "CAN_CHUAN_BI":
+        if so_luong_cho_duyet > 0:
+            tom_tat = (
+                f"Đang trong mốc chuẩn bị {so_ngay_chuan_bi} ngày (dự kiến hết {_fmt_ngay_ngan(ngay_het)}). "
+                f"Duyệt phiếu chờ ({_vn(so_luong_cho_duyet)} {don_vi}) và gửi đơn chậm nhất {_fmt_ngay_ngan(ngay_han_chot)}."
+            )
+        elif best_ncc:
+            tom_tat = (
+                f"Đang trong mốc chuẩn bị {so_ngay_chuan_bi} ngày (hết dự kiến {_fmt_ngay_ngan(ngay_het)}). "
+                f"Lập phiếu {qty_str} ({ncc_name}, {cost_str}) và gửi đơn chậm nhất {_fmt_ngay_ngan(ngay_han_chot)}."
+            )
+        else:
+            tom_tat = (
+                f"Đang trong mốc chuẩn bị {so_ngay_chuan_bi} ngày (hết dự kiến {_fmt_ngay_ngan(ngay_het)}). "
+                f"Bổ sung báo giá NCC và chốt đơn {qty_str} chậm nhất {_fmt_ngay_ngan(ngay_han_chot)}."
+            )
+    elif muc_do == "SAP_CHUAN_BI":
+        days_to_prep = max(1, int(so_ngay_den_moc or 1))
+        tom_tat = (
+            f"Còn {days_to_prep} ngày tới mốc chuẩn bị ({_fmt_ngay_ngan(ngay_chuan_bi)}). "
+            f"Dự trù {cost_str} cho {qty_str} từ {ncc_name}, hạn chót đặt hàng {_fmt_ngay_ngan(ngay_han_chot)}."
+            if best_ncc
+            else f"Còn {days_to_prep} ngày tới mốc chuẩn bị ({_fmt_ngay_ngan(ngay_chuan_bi)}). Bổ sung báo giá NCC trước {_fmt_ngay_ngan(ngay_han_chot)}."
+        )
+    else:
+        tom_tat = (
+            f"An toàn đến {_fmt_ngay_vn(ngay_het)} (~{_vn(so_ngay_con_lai, 1)} ngày). "
+            f"Bắt đầu kiểm kê & chuẩn bị nhập hàng từ ngày {_fmt_ngay_vn(ngay_chuan_bi)} (trước {so_ngay_chuan_bi} ngày)."
+        )
+        if canh_bao_fefo:
+            tom_tat += f" {canh_bao_fefo}."
+
+    return tom_tat, cac_buoc
+
+
+def xay_dung_du_bao_het_hang(
+    db: Session,
+    so_ngay_chuan_bi: int = 5,
+    chi_lay_can_chuan_bi: bool = False,
+    danh_muc: Optional[str] = None,
+) -> TongHopDuBaoHetHangOut:
+    """
+    Dự đoán ngày hết hàng cho toàn bộ sản phẩm/nguyên liệu đang theo dõi và lập hướng chuẩn bị
+    trước đó N ngày (mặc định 5 ngày), kết hợp:
+    - Dự báo tiêu hao từng ngày từ mô hình Time-Series ML (Tuần 6) / ước lượng BOM
+    - Tồn kho hiện tại & lịch hàng đang giao (PurchaseOrder) / phiếu chờ duyệt
+    - Thời gian giao hàng (Lead time), MOQ, đơn giá tối ưu từ thuật toán MCDM
+    - Cảnh báo hạn sử dụng FEFO và danh sách món đồ uống bị ảnh hưởng (BOM)
+    """
+    prep_days = max(1, min(int(so_ngay_chuan_bi or 5), 30))
+    today = date.today()
+
+    query = db.query(Ingredient).filter(Ingredient.trang_thai == True)
+    if danh_muc and danh_muc.strip():
+        query = query.filter(Ingredient.danh_muc == danh_muc.strip())
+    ingredients = query.order_by(Ingredient.ma_nguyen_lieu.asc()).all()
+
+    order_info_map, affected_menus_map = _lay_lich_don_hang_va_thuc_don(db)
+
+    items: List[DuBaoHetHangItemOut] = []
+    for ing in ingredients:
+        don_vi = (ing.don_vi_tinh or "").strip()
+        ton_hien_tai = round(float(ing.ton_kho_hien_tai or 0.0), 2)
+        safety_stock = round(float(ing.muc_ton_an_toan or 0.0), 2)
+
+        (
+            forecast_by_date,
+            demand_by_dow,
+            tong_7_ngay,
+            tb_ngay,
+            ten_mo_hinh,
+            do_tin_cay_pct,
+            _,
+        ) = _lay_lich_tieu_hao_du_bao_theo_ngay(db, ing)
+
+        mcdm_res = evaluate_suppliers_mcdm(db, ing.ma_nguyen_lieu)
+        best = mcdm_res.nha_cung_cap_toi_uu
+        lead_time = int(best.thoi_gian_giao_hang) if best else 2
+        moq = float(best.so_luong_dat_toi_thieu) if best else 1.0
+
+        rop = round(tb_ngay * lead_time + safety_stock, 2)
+
+        order_info = order_info_map.get(ing.ma_nguyen_lieu, {})
+        incoming_schedule: Dict[date, float] = order_info.get("incoming_schedule") or {}
+        hang_dang_ve = round(float(order_info.get("total_incoming") or 0.0), 2)
+        ngay_hang_ve = order_info.get("earliest_arrival")
+        overdue_orders: List[str] = list(order_info.get("overdue_order_codes") or [])
+        active_orders: List[str] = list(order_info.get("active_order_codes") or [])
+        so_luong_cho_duyet = round(float(order_info.get("pending_qty") or 0.0), 2)
+
+        # 1. Mô phỏng ngày hết thuần theo tồn hiện tại trong kho
+        so_ngay_ton, ngay_het_ton, _ = _mo_phong_ngay_het_hang(
+            today=today,
+            ton_hien_tai=ton_hien_tai,
+            forecast_by_date=forecast_by_date,
+            demand_by_dow=demand_by_dow,
+            avg_daily=tb_ngay,
+            rop=rop,
+            incoming_schedule=None,
+        )
+
+        # 2. Mô phỏng ngày hết thực tế (có cộng đơn đang giao đúng hạn nếu hàng về kịp trước khi cạn kho)
+        so_ngay_con_lai, ngay_het, du_lieu_ton_ngay = _mo_phong_ngay_het_hang(
+            today=today,
+            ton_hien_tai=ton_hien_tai,
+            forecast_by_date=forecast_by_date,
+            demand_by_dow=demand_by_dow,
+            avg_daily=tb_ngay,
+            rop=rop,
+            incoming_schedule=incoming_schedule,
+        )
+
+        ngay_chuan_bi = (ngay_het - timedelta(days=prep_days)) if ngay_het else None
+        ngay_han_chot = (ngay_het - timedelta(days=lead_time)) if ngay_het else None
+        so_ngay_den_moc = (ngay_chuan_bi - today).days if ngay_chuan_bi else None
+
+        muc_do = _phan_loai_khan_cap_het_hang(
+            ton_hien_tai=ton_hien_tai,
+            so_ngay_con_lai=so_ngay_con_lai,
+            lead_time=lead_time,
+            so_ngay_chuan_bi=prep_days,
+        )
+        trong_cua_so = muc_do in ("DA_HET", "KHAN_CAP", "CAN_CHUAN_BI")
+
+        # 3. Tính số lượng đề xuất cần chuẩn bị nhập (phù hợp ROP nếu chạm ngưỡng, hoặc đủ dùng 7 ngày + dự phòng)
+        ton_kha_dung = round(ton_hien_tai + hang_dang_ve, 2)
+        if ton_kha_dung <= rop and tb_ngay > 0:
+            theo_du_bao_7n = tong_7_ngay + safety_stock - ton_kha_dung
+            theo_rop = rop * 1.5 - ton_kha_dung
+            luong_tho = max(theo_du_bao_7n, theo_rop, 1.0)
+        elif tb_ngay > 0:
+            # Lượng dự kiến cần nhập cho chu kỳ bổ sung kế tiếp (đủ dùng 7 ngày tới, tối thiểu 1 đơn vị / MOQ)
+            luong_tho = max(tong_7_ngay, safety_stock, 1.0)
+        else:
+            luong_tho = 0.0
+
+        so_luong_chuan_bi, da_moq = _lam_tron_luong_dat_theo_moq_va_don_vi(luong_tho, moq, don_vi)
+        thanh_tien = round(so_luong_chuan_bi * float(best.don_gia)) if (best and so_luong_chuan_bi > 0) else 0.0
+
+        ncc_out: Optional[NhaCungCapChonOut] = None
+        if best:
+            ncc_out = NhaCungCapChonOut(
+                ma_nha_cung_cap=best.ma_nha_cung_cap,
+                ten_nha_cung_cap=best.ten_nha_cung_cap,
+                don_gia=best.don_gia,
+                thoi_gian_giao_hang=best.thoi_gian_giao_hang,
+                so_luong_dat_toi_thieu=best.so_luong_dat_toi_thieu,
+                diem_chat_luong=best.diem_chat_luong,
+                diem_uy_tin=best.diem_uy_tin,
+                diem_tong_hop_mcdm=best.diem_tong_hop_mcdm,
+            )
+
+        canh_bao_fefo = _kiem_tra_lo_sap_het_han_fefo(db, ing.ma_nguyen_lieu, don_vi)
+
+        notes_don: List[str] = []
+        if so_luong_cho_duyet > 0:
+            notes_don.append(f"đang có {_vn(so_luong_cho_duyet)} {don_vi} chờ duyệt")
+        if hang_dang_ve > 0:
+            eta_txt = f", dự kiến về {_fmt_ngay_ngan(ngay_hang_ve)}" if ngay_hang_ve else ""
+            if overdue_orders:
+                notes_don.append(f"đơn {', '.join(overdue_orders[:2])} đang trễ hẹn giao ({_vn(hang_dang_ve)} {don_vi})")
+            else:
+                notes_don.append(
+                    f"đang giao {_vn(hang_dang_ve)} {don_vi} ({', '.join(active_orders[:2])}{eta_txt})"
+                )
+        canh_bao_trung_don = ("Lưu ý đơn đang xử lý: " + "; ".join(notes_don)) if notes_don else None
+
+        mon_bi_anh_huong = affected_menus_map.get(ing.ma_nguyen_lieu, [])
+
+        tom_tat, cac_buoc = _xay_dung_huong_chuan_bi(
+            today=today,
+            so_ngay_chuan_bi=prep_days,
+            ten_nguyen_lieu=ing.ten_nguyen_lieu,
+            don_vi=don_vi,
+            ton_hien_tai=ton_hien_tai,
+            hang_dang_ve=hang_dang_ve,
+            ngay_hang_ve=ngay_hang_ve,
+            overdue_orders=overdue_orders,
+            so_luong_cho_duyet=so_luong_cho_duyet,
+            tong_7_ngay=tong_7_ngay,
+            ten_mo_hinh=ten_mo_hinh,
+            lead_time=lead_time,
+            so_luong_de_xuat=so_luong_chuan_bi,
+            da_moq=da_moq,
+            thanh_tien=thanh_tien,
+            best_ncc=ncc_out,
+            so_ngay_con_lai=so_ngay_con_lai,
+            ngay_het=ngay_het,
+            ngay_het_ton=ngay_het_ton,
+            ngay_chuan_bi=ngay_chuan_bi,
+            ngay_han_chot=ngay_han_chot,
+            so_ngay_den_moc=so_ngay_den_moc,
+            muc_do=muc_do,
+            mon_bi_anh_huong=mon_bi_anh_huong,
+            canh_bao_fefo=canh_bao_fefo,
+        )
+
+        items.append(
+            DuBaoHetHangItemOut(
+                ma_nguyen_lieu=ing.ma_nguyen_lieu,
+                ten_nguyen_lieu=ing.ten_nguyen_lieu,
+                danh_muc=ing.danh_muc or "",
+                don_vi_tinh=don_vi,
+                ton_kho_hien_tai=ton_hien_tai,
+                hang_dang_ve=hang_dang_ve,
+                ngay_hang_ve_du_kien=ngay_hang_ve,
+                so_luong_dang_cho_duyet=so_luong_cho_duyet,
+                nhu_cau_tb_ngay=tb_ngay,
+                nhu_cau_du_bao_7ngay=tong_7_ngay,
+                mo_hinh_du_bao=ten_mo_hinh,
+                do_tin_cay_du_bao_pct=do_tin_cay_pct,
+                thoi_gian_giao_hang=lead_time,
+                muc_ton_an_toan=safety_stock,
+                diem_dat_hang_lai_rop=rop,
+                so_ngay_con_lai_ton_kho=so_ngay_ton,
+                ngay_het_hang_ton_kho=ngay_het_ton,
+                so_ngay_con_lai=so_ngay_con_lai,
+                ngay_du_kien_het_hang=ngay_het,
+                so_ngay_chuan_bi_truoc=prep_days,
+                ngay_bat_dau_chuan_bi=ngay_chuan_bi,
+                ngay_han_chot_dat_hang=ngay_han_chot,
+                so_ngay_den_moc_chuan_bi=so_ngay_den_moc,
+                trong_cua_so_chuan_bi=trong_cua_so,
+                muc_do_khan_cap=muc_do,
+                so_luong_de_xuat_chuan_bi=so_luong_chuan_bi,
+                da_lam_tron_moq=da_moq,
+                thanh_tien_du_kien=thanh_tien,
+                nha_cung_cap_chon=ncc_out,
+                mon_bi_anh_huong=mon_bi_anh_huong,
+                canh_bao_lo_sap_het_han=canh_bao_fefo,
+                canh_bao_trung_don=canh_bao_trung_don,
+                tom_tat_huong_chuan_bi=tom_tat,
+                cac_buoc_chuan_bi=cac_buoc,
+                du_lieu_ton_du_kien_ngay=du_lieu_ton_ngay,
+            )
+        )
+
+    priority = {
+        "DA_HET": 0,
+        "KHAN_CAP": 1,
+        "CAN_CHUAN_BI": 2,
+        "SAP_CHUAN_BI": 3,
+        "AN_TOAN": 4,
+        "CHUA_CO_DU_LIEU": 5,
+    }
+    items.sort(
+        key=lambda x: (
+            priority.get(x.muc_do_khan_cap, 9),
+            x.so_ngay_con_lai if x.so_ngay_con_lai is not None else 99999.0,
+            x.ma_nguyen_lieu,
+        )
+    )
+
+    so_khan_cap = sum(1 for x in items if x.muc_do_khan_cap in ("DA_HET", "KHAN_CAP"))
+    so_can_cb = sum(1 for x in items if x.muc_do_khan_cap == "CAN_CHUAN_BI")
+    so_sap = sum(1 for x in items if x.muc_do_khan_cap == "SAP_CHUAN_BI")
+    so_an_toan = sum(1 for x in items if x.muc_do_khan_cap == "AN_TOAN")
+    so_chua_dl = sum(1 for x in items if x.muc_do_khan_cap == "CHUA_CO_DU_LIEU")
+    tong_ngan_sach = round(
+        sum(x.thanh_tien_du_kien for x in items if x.trong_cua_so_chuan_bi), 0
+    )
+
+    filtered = [x for x in items if x.trong_cua_so_chuan_bi] if chi_lay_can_chuan_bi else items
+
+    return TongHopDuBaoHetHangOut(
+        ngay_tinh_toan=today,
+        so_ngay_chuan_bi_truoc=prep_days,
+        tong_san_pham_theo_doi=len(items),
+        so_khan_cap=so_khan_cap,
+        so_can_chuan_bi_5_ngay=so_can_cb,
+        so_tong_can_hanh_dong=so_khan_cap + so_can_cb,
+        so_sap_toi_moc=so_sap,
+        so_an_toan=so_an_toan,
+        so_chua_co_du_lieu=so_chua_dl,
+        tong_ngan_sach_chuan_bi=tong_ngan_sach,
+        danh_sach=filtered,
+    )
+
+
 def xay_dung_ke_hoach_bo_sung(
     db: Session,
     chi_lay_can_dat: bool = False,
 ) -> List[KeHoachBoSungNguyenLieuOut]:
     """
     Xây dựng Kế hoạch Bổ sung Tồn kho Tuần 7 cho toàn bộ 15 nguyên liệu:
-    Kết hợp trực tiếp Mô hình Dự báo ML Tuần 6 + Công thức ROP/Safety Stock + Xếp hạng MCDM Nhà cung cấp.
+    Kết hợp trực tiếp Mô hình Dự báo ML Tuần 6 + Công thức ROP/Safety Stock + Xếp hạng MCDM Nhà cung cấp
+    và dự đoán ngày hết hàng / mốc chuẩn bị trước 5 ngày.
     Cấu trúc trả về tương thích 100% với Frontend `replenishment.py`.
     """
+    today = date.today()
     ingredients = (
         db.query(Ingredient)
         .filter(Ingredient.trang_thai == True)
         .order_by(Ingredient.ma_nguyen_lieu.asc())
         .all()
     )
+    order_info_map, _ = _lay_lich_don_hang_va_thuc_don(db)
 
     ke_hoach: List[KeHoachBoSungNguyenLieuOut] = []
 
@@ -374,9 +1160,15 @@ def xay_dung_ke_hoach_bo_sung(
         safety_stock = round(float(ing.muc_ton_an_toan or 0.0), 2)
 
         # 1. Lấy dự báo 7 ngày từ mô hình ML thắng cuộc (Tuần 6)
-        tong_7_ngay, tb_ngay, ten_mo_hinh, do_tin_cay_pct, bien_do_ci95_tb = _lay_thong_tin_du_bao_7_ngay_ml(
-            db, ing
-        )
+        (
+            forecast_by_date,
+            demand_by_dow,
+            tong_7_ngay,
+            tb_ngay,
+            ten_mo_hinh,
+            do_tin_cay_pct,
+            bien_do_ci95_tb,
+        ) = _lay_lich_tieu_hao_du_bao_theo_ngay(db, ing)
 
         # 2. Chấm điểm MCDM để chọn Nhà cung cấp tối ưu và lấy Lead Time chuẩn
         mcdm_res = evaluate_suppliers_mcdm(db, ing.ma_nguyen_lieu)
@@ -396,6 +1188,21 @@ def xay_dung_ke_hoach_bo_sung(
         don_dang_xu_ly = _kiem_tra_don_dang_cho_va_phieu_cho_duyet(db, ing.ma_nguyen_lieu, don_vi)
         hang_dang_ve = round(float(don_dang_xu_ly.get("so_luong_dang_giao_ncc") or 0.0), 2)
         ton_kha_dung = round(ton_hien_tai + hang_dang_ve, 2)
+
+        # Dự đoán ngày hết hàng & mốc chuẩn bị trước 5 ngày
+        incoming_schedule = (order_info_map.get(ing.ma_nguyen_lieu) or {}).get("incoming_schedule") or {}
+        so_ngay_con_lai, ngay_het, _ = _mo_phong_ngay_het_hang(
+            today=today,
+            ton_hien_tai=ton_hien_tai,
+            forecast_by_date=forecast_by_date,
+            demand_by_dow=demand_by_dow,
+            avg_daily=tb_ngay,
+            rop=rop,
+            incoming_schedule=incoming_schedule,
+            chart_days=1,
+        )
+        ngay_chuan_bi = (ngay_het - timedelta(days=5)) if ngay_het else None
+        muc_do_kc = _phan_loai_khan_cap_het_hang(ton_hien_tai, so_ngay_con_lai, lead_time, 5)
 
         # 5. Xác định trạng thái cần đặt hàng và số lượng cần đặt (có trừ hàng đang giao để tránh đặt trùng)
         can_dat = bool(ton_kha_dung <= rop)
@@ -462,6 +1269,10 @@ def xay_dung_ke_hoach_bo_sung(
             nha_cung_cap_chon=ncc_chon_out,
             ly_do_chon_ncc=ly_do,
             thanh_tien_du_kien=thanh_tien,
+            so_ngay_con_lai=so_ngay_con_lai,
+            ngay_du_kien_het_hang=ngay_het,
+            ngay_bat_dau_chuan_bi=ngay_chuan_bi,
+            muc_do_khan_cap=muc_do_kc,
         )
 
         if chi_lay_can_dat and not item.can_dat_hang:
@@ -777,6 +1588,10 @@ def tool_lay_danh_sach_canh_bao_ton_kho(
                 "diem_dat_hang_lai_rop": item.diem_dat_hang_lai_rop,
                 "so_luong_can_dat_du_kien": item.so_luong_can_dat,
                 "can_dat_hang": item.can_dat_hang,
+                "so_ngay_con_lai": item.so_ngay_con_lai,
+                "ngay_du_kien_het_hang": item.ngay_du_kien_het_hang.isoformat() if item.ngay_du_kien_het_hang else None,
+                "ngay_bat_dau_chuan_bi_5_ngay": item.ngay_bat_dau_chuan_bi.isoformat() if item.ngay_bat_dau_chuan_bi else None,
+                "muc_do_khan_cap": item.muc_do_khan_cap,
                 "canh_bao_lo_sap_het_han": item.canh_bao_lo_sap_het_han,
                 "so_luong_dang_cho_duyet": trung_don["so_luong_dang_cho_duyet"],
                 "so_luong_dang_giao_ncc": trung_don["so_luong_dang_giao_ncc"],

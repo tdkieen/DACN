@@ -145,6 +145,26 @@ TU_DIEN_THUAT_NGU: List[Dict[str, Any]] = [
         ),
         "tu_dong_nghia": ["pos", "hoa don pos", "phieu ban hang"],
     },
+    {
+        "khoa": "du_bao_het_hang",
+        "thuat_ngu_goc": "Stockout Date Prediction",
+        "nhan_hien_thi": "Ngày dự đoán hết hàng",
+        "giai_thich": (
+            "Ngày tồn kho dự kiến chạm mức 0 dựa trên tồn hiện tại, hàng đang giao đúng hạn và tốc độ tiêu thụ dự báo từng ngày của mô hình AI. "
+            "Ví dụ: kho còn 12 kg cà phê, dự báo dùng 4,5–5 kg/ngày → dự đoán sẽ hết vào 3 ngày tới."
+        ),
+        "tu_dong_nghia": ["ngay het hang", "du bao het hang", "het hang", "stockout", "bao gio het"],
+    },
+    {
+        "khoa": "moc_chuan_bi",
+        "thuat_ngu_goc": "5-Day Preparation Window",
+        "nhan_hien_thi": "Mốc chuẩn bị trước 5 ngày",
+        "giai_thich": (
+            "Thời điểm lùi lại 5 ngày trước ngày dự đoán hết hàng để chủ quán kiểm kê, lập duyệt phiếu đề xuất và gửi đơn kịp thời gian giao của nhà cung cấp. "
+            "Ví dụ: dự đoán hết ngày 20/12 → cần bắt đầu chuẩn bị từ ngày 15/12."
+        ),
+        "tu_dong_nghia": ["chuan bi 5 ngay", "moc chuan bi", "huong chuan bi", "truoc 5 ngay"],
+    },
 ]
 
 _BY_KEY: Dict[str, Dict[str, Any]] = {item["khoa"]: item for item in TU_DIEN_THUAT_NGU}

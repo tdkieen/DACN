@@ -5,7 +5,7 @@ Schemas Pydantic cho Tuần 7:
 - Kiến trúc Kết hợp Đa Mô hình (Hybrid Multi-Model AI Agent: Time-Series ML + ROP/MCDM + Gemini Function Calling)
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -45,6 +45,88 @@ class KeHoachBoSungNguyenLieuOut(BaseModel):
     nha_cung_cap_chon: Optional[NhaCungCapChonOut] = None
     ly_do_chon_ncc: str = ""
     thanh_tien_du_kien: float = 0.0
+    so_ngay_con_lai: Optional[float] = None
+    ngay_du_kien_het_hang: Optional[date] = None
+    ngay_bat_dau_chuan_bi: Optional[date] = None
+    muc_do_khan_cap: Optional[str] = None
+
+
+class DiemTonKhoDuKienOut(BaseModel):
+    """Một điểm trên đường cong dự báo tồn kho còn lại theo từng ngày."""
+
+    ngay: date
+    nhan_ngay: str
+    tieu_hao_du_kien: float = 0.0
+    hang_ve_du_kien: float = 0.0
+    ton_cuoi_ngay: float = 0.0
+    diem_rop: float = 0.0
+
+
+class BuocChuanBiOut(BaseModel):
+    """Một mốc hành động cụ thể trong hướng chuẩn bị trước khi hết hàng (mặc định 5 ngày)."""
+
+    moc_ngay: Optional[date] = None
+    moc_truoc_het_ngay: int
+    nhan_moc: str
+    tieu_de: str
+    chi_tiet: str
+    trang_thai: str  # QUA_HAN | THUC_HIEN_NGAY | SAP_TOI | DU_KIEN
+
+
+class DuBaoHetHangItemOut(BaseModel):
+    """Dự đoán ngày hết hàng của từng nguyên liệu/sản phẩm và kế hoạch chuẩn bị trước N ngày (mặc định 5 ngày)."""
+
+    ma_nguyen_lieu: int
+    ten_nguyen_lieu: str
+    danh_muc: str = ""
+    don_vi_tinh: str
+    ton_kho_hien_tai: float
+    hang_dang_ve: float = 0.0
+    ngay_hang_ve_du_kien: Optional[date] = None
+    so_luong_dang_cho_duyet: float = 0.0
+    nhu_cau_tb_ngay: float = 0.0
+    nhu_cau_du_bao_7ngay: float = 0.0
+    mo_hinh_du_bao: str = "Ensemble_HW_Ridge"
+    do_tin_cay_du_bao_pct: float = 0.0
+    thoi_gian_giao_hang: int = 2
+    muc_ton_an_toan: float = 0.0
+    diem_dat_hang_lai_rop: float = 0.0
+    so_ngay_con_lai_ton_kho: Optional[float] = None
+    ngay_het_hang_ton_kho: Optional[date] = None
+    so_ngay_con_lai: Optional[float] = None
+    ngay_du_kien_het_hang: Optional[date] = None
+    so_ngay_chuan_bi_truoc: int = 5
+    ngay_bat_dau_chuan_bi: Optional[date] = None
+    ngay_han_chot_dat_hang: Optional[date] = None
+    so_ngay_den_moc_chuan_bi: Optional[int] = None
+    trong_cua_so_chuan_bi: bool = False
+    muc_do_khan_cap: str = "AN_TOAN"  # DA_HET | KHAN_CAP | CAN_CHUAN_BI | SAP_CHUAN_BI | AN_TOAN | CHUA_CO_DU_LIEU
+    so_luong_de_xuat_chuan_bi: float = 0.0
+    da_lam_tron_moq: bool = False
+    thanh_tien_du_kien: float = 0.0
+    nha_cung_cap_chon: Optional[NhaCungCapChonOut] = None
+    mon_bi_anh_huong: List[str] = []
+    canh_bao_lo_sap_het_han: Optional[str] = None
+    canh_bao_trung_don: Optional[str] = None
+    tom_tat_huong_chuan_bi: str = ""
+    cac_buoc_chuan_bi: List[BuocChuanBiOut] = []
+    du_lieu_ton_du_kien_ngay: List[DiemTonKhoDuKienOut] = []
+
+
+class TongHopDuBaoHetHangOut(BaseModel):
+    """Tổng hợp lịch dự đoán ngày hết hàng & kế hoạch chuẩn bị trước N ngày toàn quán."""
+
+    ngay_tinh_toan: date
+    so_ngay_chuan_bi_truoc: int = 5
+    tong_san_pham_theo_doi: int = 0
+    so_khan_cap: int = 0
+    so_can_chuan_bi_5_ngay: int = 0
+    so_tong_can_hanh_dong: int = 0
+    so_sap_toi_moc: int = 0
+    so_an_toan: int = 0
+    so_chua_co_du_lieu: int = 0
+    tong_ngan_sach_chuan_bi: float = 0.0
+    danh_sach: List[DuBaoHetHangItemOut] = []
 
 
 class YeuCauTaoDeXuatBoSung(BaseModel):

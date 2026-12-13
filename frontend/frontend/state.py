@@ -12,6 +12,7 @@ import reflex as rx
 from frontend import glossary as gl
 from frontend import orders as od
 from frontend import replenishment as rp
+from frontend import stockout as so
 from frontend.permissions import (
     AUTH_ENABLED,
     CAN_APPROVE,
@@ -365,6 +366,17 @@ class State(rx.State):
     rop_error: str = ""
     rop_only_need: bool = False
     creating_proposal_id: int = 0
+
+    # Dự đoán ngày hết hàng & hướng chuẩn bị trước N ngày (mặc định 5 ngày)
+    stockout_report: Row = {}
+    stockout_items: list[Row] = []
+    stockout_status: str = "idle"  # idle | loading | ok | error
+    stockout_source: str = ""      # api | derived | mock
+    stockout_error: str = ""
+    stockout_prep_days: int = 5
+    stockout_filter: str = "ALL"   # ALL | ACTION | KHAN_CAP | CAN_CHUAN_BI | SAP_CHUAN_BI | AN_TOAN
+    stockout_search: str = ""
+    stockout_detail_id: int = 0
 
     # Đề xuất mua hàng
     proposal_filter: str = "ALL"
@@ -1106,6 +1118,7 @@ class State(rx.State):
             if res.status_code in (200, 201):
                 yield rx.toast.success("Đã cập nhật mô hình dự báo nhu cầu 7 ngày mới nhất.")
                 yield State.load_forecast
+                yield State.load_stockout_plan
             else:
                 yield rx.toast.error(f"Cập nhật dự báo thất bại: {res.text[:200]}")
         except Exception as e:
@@ -1126,6 +1139,315 @@ class State(rx.State):
                 w.writerow([item.get("ten_nguyen_lieu"), p.get("ngay"), int(qty) if discrete else qty, unit,
                             round(conf * 100 if conf <= 1 else conf), item.get("phuong_phap")])
         return rx.download(data="﻿" + buf.getvalue(), filename="bao_cao_du_bao_7_ngay.csv")
+
+    # ==========================================
+    # DỰ ĐOÁN NGÀY HẾT HÀNG & HƯỚNG CHUẨN BỊ TRƯỚC 5 NGÀY
+    # ==========================================
+
+    async def load_stockout_plan(self):
+        """Gọi API dự đoán ngày hết hàng & kế hoạch chuẩn bị trước N ngày (mặc định 5 ngày)."""
+        if not (self._allowed("/forecast") or self._allowed("/inventory") or self._allowed("/dashboard")):
+            return
+        if rp.FORCE_MOCK:
+            self.use_stockout_mock()
+            return
+        self.stockout_status = "loading"
+        self.stockout_error = ""
+        yield
+        try:
+            async with self._client() as client:
+                res = await client.get(
+                    so.STOCKOUT_PATH,
+                    params={"so_ngay_chuan_bi": self.stockout_prep_days},
+                )
+                if res.status_code == 200:
+                    norm = so.normalize_response(res.json(), prep_days=self.stockout_prep_days)
+                    self.stockout_report = norm
+                    self.stockout_items = norm.get("danh_sach", [])
+                    self.stockout_source = "api"
+                elif self._is_missing_route(res):
+                    ings = await self._get(client, "/ingredients") or []
+                    fc = await self._get(client, "/dashboard/forecast-summary") or []
+                    sups = await self._get(client, "/suppliers") or []
+                    norm = so.build_fallback(ings, fc, sups, prep_days=self.stockout_prep_days)
+                    self.stockout_report = norm
+                    self.stockout_items = norm.get("danh_sach", [])
+                    self.stockout_source = "derived"
+                else:
+                    self.stockout_status = "error"
+                    self.stockout_error = f"Backend trả lỗi {res.status_code}: {res.text[:160]}"
+                    return
+            self.stockout_status = "ok"
+        except Exception as e:
+            self.stockout_status = "error"
+            self.stockout_error = f"Không kết nối được Backend ({API_BASE}). Chi tiết: {e}"
+        if self.session_expired:
+            yield self._force_logout()
+
+    def use_stockout_mock(self):
+        norm = so.build_mock_stockout(self.stockout_prep_days)
+        self.stockout_report = norm
+        self.stockout_items = norm.get("danh_sach", [])
+        self.stockout_source = "mock"
+        self.stockout_status = "ok"
+        self.stockout_error = ""
+
+    async def set_stockout_prep_days(self, days: int):
+        d = max(1, min(int(days or 5), 30))
+        if d == self.stockout_prep_days and self.stockout_status == "ok":
+            return
+        self.stockout_prep_days = d
+        return State.load_stockout_plan
+
+    def set_stockout_filter(self, val: str):
+        self.stockout_filter = val
+
+    def set_stockout_search(self, val: str):
+        self.stockout_search = val
+
+    def open_stockout_detail(self, ingredient_id: int):
+        self.stockout_detail_id = int(ingredient_id)
+
+    def close_stockout_detail(self, _open: bool = False):
+        self.stockout_detail_id = 0
+
+    def jump_to_forecast_chart(self, ingredient_id: int):
+        self.selected_forecast_id = str(int(ingredient_id))
+        self.stockout_detail_id = 0
+
+    @rx.var
+    def stockout_rows(self) -> list[Row]:
+        return [so.display_item(x, self.stockout_prep_days) for x in self.stockout_items]
+
+    @rx.var
+    def filtered_stockout_rows(self) -> list[Row]:
+        q = self.stockout_search.strip().lower()
+        flt = self.stockout_filter
+        out: list[Row] = []
+        for r in self.stockout_rows:
+            if flt == "ACTION" and not r["in_window"]:
+                continue
+            elif flt == "KHAN_CAP" and r["muc_do"] not in ("DA_HET", "KHAN_CAP"):
+                continue
+            elif flt in ("CAN_CHUAN_BI", "SAP_CHUAN_BI", "AN_TOAN", "CHUA_CO_DU_LIEU") and r["muc_do"] != flt:
+                continue
+            if q:
+                hay = f"{r['ten']} {r['danh_muc']} {r['affected_label']} {r['ncc_name']}".lower()
+                if q not in hay:
+                    continue
+            out.append(r)
+        return out
+
+    @rx.var
+    def dashboard_stockout_rows(self) -> list[Row]:
+        """Top 5 sản phẩm dự đoán hết sớm nhất để hiển thị ngay trên Tổng quan."""
+        ranked = [r for r in self.stockout_rows if r["has_date"]]
+        return ranked[:5]
+
+    @rx.var
+    def active_forecast_stockout(self) -> Row:
+        """Thông tin ngày dự đoán hết & mốc chuẩn bị trước N ngày của nguyên liệu đang chọn trên trang Dự báo."""
+        for r in self.stockout_rows:
+            if str(r["id"]) == str(self.selected_forecast_id):
+                return r
+        return {
+            "has_date": False,
+            "ngay_het_fmt": "—",
+            "ngay_het_thu": "Chưa có dữ liệu",
+            "con_lai_fmt": "—",
+            "ngay_chuan_bi_fmt": "—",
+            "moc_chuan_bi_sub": "",
+            "han_chot_fmt": "—",
+            "status_label": "Chưa có dữ liệu",
+            "tone": "neutral",
+            "summary_guide": "",
+            "id": 0,
+        }
+
+    @rx.var
+    def stockout_detail(self) -> Row:
+        for r in self.stockout_rows:
+            if int(r["id"]) == int(self.stockout_detail_id):
+                return r
+        return {
+            "id": 0,
+            "ten": "",
+            "danh_muc": "",
+            "unit": "",
+            "ton_fmt": "—",
+            "ton_rieng_note": "",
+            "avg_fmt": "—",
+            "demand_7d_fmt": "—",
+            "model": "—",
+            "lead_fmt": "—",
+            "rop_fmt": "—",
+            "ss_fmt": "—",
+            "has_date": False,
+            "ngay_het_fmt": "—",
+            "ngay_het_thu": "—",
+            "con_lai_fmt": "—",
+            "ngay_chuan_bi_fmt": "—",
+            "moc_chuan_bi_sub": "",
+            "han_chot_fmt": "—",
+            "prep_days": self.stockout_prep_days,
+            "status_label": "",
+            "tone": "neutral",
+            "qty_fmt": "—",
+            "cost_fmt": "—",
+            "has_ncc": False,
+            "ncc_name": "Chưa có báo giá",
+            "ncc_price_fmt": "—",
+            "ncc_score_fmt": "—",
+            "can_create_proposal": False,
+            "affected_label": "",
+            "has_affected": False,
+            "fefo_warning": "",
+            "has_fefo": False,
+            "order_warning": "",
+            "has_order_warning": False,
+            "summary_guide": "",
+            "steps": [],
+            "chart_data": [],
+            "has_chart": False,
+        }
+
+    @rx.var
+    def stockout_detail_steps(self) -> list[Row]:
+        return list(self.stockout_detail.get("steps") or [])
+
+    @rx.var
+    def stockout_detail_chart(self) -> list[Row]:
+        return list(self.stockout_detail.get("chart_data") or [])
+
+    @rx.var
+    def stockout_urgent_count(self) -> int:
+        return int(_f(self.stockout_report.get("so_khan_cap")))
+
+    @rx.var
+    def stockout_prep_window_count(self) -> int:
+        return int(_f(self.stockout_report.get("so_can_chuan_bi_5_ngay")))
+
+    @rx.var
+    def stockout_action_count(self) -> int:
+        return int(_f(self.stockout_report.get("so_tong_can_hanh_dong")))
+
+    @rx.var
+    def stockout_upcoming_count(self) -> int:
+        return int(_f(self.stockout_report.get("so_sap_toi_moc")))
+
+    @rx.var
+    def stockout_safe_count(self) -> int:
+        return int(_f(self.stockout_report.get("so_an_toan")))
+
+    @rx.var
+    def stockout_budget_fmt(self) -> str:
+        return fmt_money(self.stockout_report.get("tong_ngan_sach_chuan_bi"))
+
+    @rx.var
+    def stockout_source_label(self) -> str:
+        return {
+            "api": "Tính từ dữ liệu AI & tồn kho thực tế",
+            "derived": "Tính tạm tại giao diện",
+            "mock": "Dữ liệu mẫu, không phải số thật",
+        }.get(self.stockout_source, "")
+
+    @rx.var
+    def stockout_source_tone(self) -> str:
+        return {"api": "success", "derived": "info", "mock": "warning"}.get(self.stockout_source, "neutral")
+
+    async def create_proposal_from_stockout(self, ingredient_id: int):
+        """Tạo phiếu đề xuất mua hàng (CHO_DUYET) trực tiếp từ lịch dự đoán hết hàng & kế hoạch chuẩn bị 5 ngày."""
+        item = next((x for x in self.stockout_items if int(_f(x.get("ma_nguyen_lieu"))) == int(ingredient_id)), None)
+        if not item:
+            return
+        name = short_name(str(item.get("ten_nguyen_lieu", "")))
+        if self.stockout_source == "mock":
+            yield rx.toast.info(f"Đang xem dữ liệu mẫu nên chưa tạo phiếu thật cho {name}. Bật Backend rồi tải lại trang.")
+            return
+        ncc = item.get("nha_cung_cap_chon") or {}
+        qty = _f(item.get("so_luong_de_xuat_chuan_bi"))
+        if not ncc or qty <= 0:
+            yield rx.toast.warning(f"{name} chưa có báo giá nhà cung cấp hoặc số lượng đề xuất hợp lệ.")
+            return
+
+        het_str = str(item.get("ngay_du_kien_het_hang") or "")
+        cb_str = str(item.get("ngay_bat_dau_chuan_bi") or "")
+        ghi_chu = f"Chuẩn bị trước {self.stockout_prep_days} ngày"
+        if het_str:
+            ghi_chu += f" (dự đoán hết ngày {fmt_date(het_str)}" + (f", mốc chuẩn bị {fmt_date(cb_str)}" if cb_str else "") + ")"
+
+        self.creating_proposal_id = int(ingredient_id)
+        yield
+        payload = {
+            "ma_nguyen_lieu": int(ingredient_id),
+            "so_luong": qty,
+            "ma_nha_cung_cap": ncc.get("ma_nha_cung_cap"),
+            "ghi_chu_them": ghi_chu,
+        }
+        try:
+            async with self._client() as client:
+                res = await client.post(rp.CREATE_PROPOSAL_PATH, json=payload)
+            if res.status_code in (200, 201):
+                self.stockout_detail_id = 0
+                pid = res.json().get("ma_phieu_de_xuat")
+                if self._allowed("/proposals/[ma_phieu]") and pid:
+                    yield rx.toast.success(f"Đã lập phiếu đề xuất chuẩn bị cho {name}. Hãy xem lại trước khi duyệt.")
+                    yield rx.redirect(f"/proposals/{pid}")
+                else:
+                    yield rx.toast.success(f"Đã gửi phiếu đề xuất chuẩn bị cho {name} (Chờ Quản lý duyệt).")
+                    yield State.load_stockout_plan
+            else:
+                detail = res.text[:200]
+                try:
+                    detail = res.json().get("detail", detail)
+                except Exception:
+                    pass
+                yield rx.toast.error(f"Chưa tạo được phiếu đề xuất: {detail}")
+        except Exception as e:
+            yield rx.toast.error(f"Lỗi kết nối Backend: {e}")
+        finally:
+            self.creating_proposal_id = 0
+        if self.session_expired:
+            yield self._force_logout()
+
+    def export_stockout_plan(self):
+        prep = self.stockout_prep_days
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow([
+            "Nguyên liệu",
+            "Danh mục",
+            "Tồn hiện tại",
+            "Hàng đang về",
+            "Dùng TB/ngày",
+            "Dự đoán hết ngày",
+            "Thời gian còn lại",
+            f"Mốc chuẩn bị (-{prep} ngày)",
+            "Hạn chót đặt hàng",
+            "Mức độ",
+            "Số lượng chuẩn bị",
+            "Nhà cung cấp tối ưu",
+            "Chi phí dự kiến",
+            "Hướng chuẩn bị",
+        ])
+        for r in self.filtered_stockout_rows:
+            w.writerow([
+                r["ten"],
+                r["danh_muc"],
+                r["ton_fmt"],
+                r["incoming_fmt"] or "0",
+                r["avg_fmt"],
+                r["ngay_het_fmt"],
+                r["con_lai_fmt"],
+                r["ngay_chuan_bi_fmt"],
+                r["han_chot_fmt"],
+                r["status_label"],
+                r["qty_fmt"],
+                r["ncc_name"],
+                r["cost_fmt"],
+                r["summary_guide"],
+            ])
+        return rx.download(data="﻿" + buf.getvalue(), filename=f"du_doan_het_hang_chuan_bi_{prep}_ngay.csv")
 
     # ==========================================
     # QUẢN LÝ KHO
@@ -1569,6 +1891,7 @@ class State(rx.State):
                         rx.toast.success(f"Đã nhập thêm {fmt_num(qty_add)} {f.get('don_vi_tinh', '')} {f.get('ten_nguyen_lieu', '')} vào kho, hạn sử dụng {fmt_date(expiry)}."),
                         State.load_inventory,
                         State.load_rop_plan,
+                        State.load_stockout_plan,
                     ]
                 return rx.toast.error(f"Nhập thêm thất bại: {res.text[:200]}")
             except Exception as e:
@@ -1612,7 +1935,7 @@ class State(rx.State):
                     f"Đã thêm nguyên liệu và tạo lô tồn đầu kỳ ({fmt_num(stock_v)} {payload['don_vi_tinh']})."
                     if stock_v > 0 else "Đã thêm nguyên liệu mới."
                 )
-                return [rx.toast.success(msg), State.load_inventory, State.load_rop_plan]
+                return [rx.toast.success(msg), State.load_inventory, State.load_rop_plan, State.load_stockout_plan]
             detail = res.text[:200]
             try:
                 detail = res.json().get("detail", detail)
@@ -1643,8 +1966,9 @@ class State(rx.State):
                         rx.toast.warning(f"Đã ngừng dùng nguyên liệu. Lưu ý: vẫn còn {used_n} món đang bán dùng nguyên liệu này trong công thức."),
                         State.load_inventory,
                         State.load_rop_plan,
+                        State.load_stockout_plan,
                     ]
-                return [rx.toast.success("Đã ngừng sử dụng nguyên liệu."), State.load_inventory, State.load_rop_plan]
+                return [rx.toast.success("Đã ngừng sử dụng nguyên liệu."), State.load_inventory, State.load_rop_plan, State.load_stockout_plan]
             return rx.toast.error(f"Xóa thất bại: {res.text[:200]}")
         except Exception as e:
             return rx.toast.error(f"Lỗi kết nối: {e}")
@@ -1654,7 +1978,7 @@ class State(rx.State):
             async with self._client() as client:
                 res = await client.patch(f"/ingredients/{int(ingredient_id)}/trang-thai", json={"trang_thai": True})
             if res.status_code == 200:
-                return [rx.toast.success(f"Đã khôi phục nguyên liệu “{name}”."), State.load_inventory, State.load_rop_plan]
+                return [rx.toast.success(f"Đã khôi phục nguyên liệu “{name}”."), State.load_inventory, State.load_rop_plan, State.load_stockout_plan]
             return rx.toast.error(f"Không khôi phục được: {res.text[:200]}")
         except Exception as e:
             return rx.toast.error(f"Lỗi kết nối: {e}")
@@ -1743,7 +2067,7 @@ class State(rx.State):
                     res = await self._create_batch(client, int(f["ma_nguyen_lieu"]), qty, expiry, f.get("don_gia_nhap"), f.get("ma_lo", "").strip())
                 if res.status_code in (200, 201):
                     self.tx_dialog_open = False
-                    return [rx.toast.success(f"Đã nhập kho, hạn sử dụng {fmt_date(expiry)}."), State.load_inventory, State.load_rop_plan]
+                    return [rx.toast.success(f"Đã nhập kho, hạn sử dụng {fmt_date(expiry)}."), State.load_inventory, State.load_rop_plan, State.load_stockout_plan]
                 return rx.toast.error(f"Nhập kho thất bại: {res.text[:200]}")
             except Exception as e:
                 return rx.toast.error(f"Lỗi kết nối: {e}")
@@ -1760,7 +2084,7 @@ class State(rx.State):
             if res.status_code in (200, 201):
                 self.tx_dialog_open = False
                 done_msg = "Đã chốt kiểm kê và đồng bộ lại số dư lô hàng." if tx_type == "KIEM_KE" else "Đã ghi nhận giao dịch kho."
-                return [rx.toast.success(done_msg), State.load_inventory, State.load_rop_plan]
+                return [rx.toast.success(done_msg), State.load_inventory, State.load_rop_plan, State.load_stockout_plan]
             return rx.toast.error(f"Ghi nhận thất bại: {res.text[:200]}")
         except Exception as e:
             return rx.toast.error(f"Lỗi kết nối: {e}")

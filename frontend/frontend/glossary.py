@@ -71,6 +71,16 @@ GLOSSARY: dict[str, tuple[str, str]] = {
         "Bản ghi số ly đã bán theo từng ca (sáng, chiều, tối) để tính doanh thu và trừ nguyên liệu khỏi kho theo công thức. "
         "Ví dụ: ca sáng bán 30 bạc xỉu, 12 đen đá → bấm Xác nhận để ghi 1 phiếu và trừ kho đúng 1 lần.",
     ),
+    "du_bao_het_hang": (
+        "Ngày dự đoán hết hàng",
+        "Ngày tồn kho dự kiến chạm mức 0 dựa trên tồn hiện tại, hàng đang giao đúng hạn và tốc độ tiêu thụ dự báo từng ngày của mô hình AI. "
+        "Ví dụ: kho còn 12 kg cà phê, dự báo dùng 4,5–5 kg/ngày → dự đoán sẽ hết vào 3 ngày tới.",
+    ),
+    "moc_chuan_bi": (
+        "Mốc chuẩn bị trước 5 ngày",
+        "Thời điểm lùi lại 5 ngày trước ngày dự đoán hết hàng để chủ quán kiểm kê, lập duyệt phiếu đề xuất và gửi đơn kịp thời gian giao của nhà cung cấp. "
+        "Ví dụ: dự đoán hết ngày 20/12 → cần bắt đầu chuẩn bị từ ngày 15/12.",
+    ),
 }
 
 

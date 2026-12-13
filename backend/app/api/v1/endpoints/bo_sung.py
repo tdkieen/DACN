@@ -20,6 +20,7 @@ from app.schemas.bo_sung import (
     KienTrucMultiModelOut,
     NhatKyAiAgentChiTietOut,
     NhatKyAiAgentOut,
+    TongHopDuBaoHetHangOut,
     YeuCauChayAiAgent,
     YeuCauTaoDeXuatBoSung,
 )
@@ -30,6 +31,7 @@ from app.services.dich_vu_ke_hoach_bo_sung import (
     lay_lich_su_nhat_ky_agent,
     lay_thong_tin_kien_truc_multi_model,
     tao_de_xuat_bo_sung_mot_nguyen_lieu,
+    xay_dung_du_bao_het_hang,
     xay_dung_ke_hoach_bo_sung,
 )
 
@@ -49,6 +51,36 @@ def doc_ke_hoach_bo_sung(
     db: Session = Depends(get_db),
 ):
     return xay_dung_ke_hoach_bo_sung(db=db, chi_lay_can_dat=chi_lay_can_dat)
+
+
+@router.get(
+    "/du-bao-het-hang",
+    response_model=TongHopDuBaoHetHangOut,
+    summary="Dự đoán ngày hết hàng của từng sản phẩm/nguyên liệu và hướng chuẩn bị trước N ngày (mặc định 5 ngày)",
+)
+def doc_du_bao_het_hang(
+    so_ngay_chuan_bi: int = Query(
+        5,
+        ge=1,
+        le=30,
+        description="Số ngày cần chuẩn bị trước ngày dự đoán hết hàng (mặc định 5 ngày)",
+    ),
+    chi_lay_can_chuan_bi: bool = Query(
+        False,
+        description="True để chỉ lấy các nguyên liệu đã vào cửa sổ chuẩn bị trước N ngày hoặc đang khẩn cấp",
+    ),
+    danh_muc: Optional[str] = Query(
+        None,
+        description="Lọc theo danh mục nguyên liệu (Cà phê, Sữa & Kem, Trà...)",
+    ),
+    db: Session = Depends(get_db),
+):
+    return xay_dung_du_bao_het_hang(
+        db=db,
+        so_ngay_chuan_bi=so_ngay_chuan_bi,
+        chi_lay_can_chuan_bi=chi_lay_can_chuan_bi,
+        danh_muc=danh_muc,
+    )
 
 
 @router.post(

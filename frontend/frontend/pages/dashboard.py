@@ -3,7 +3,7 @@
 import reflex as rx
 
 from frontend import theme as t
-from frontend.components import ui
+from frontend.components import stockout, ui
 from frontend.components.header import layout
 from frontend.state import State
 from frontend.state_workflow import OrderState
@@ -329,7 +329,9 @@ def dashboard_page() -> rx.Component:
                 width="100%",
                 margin_bottom="20px",
             ),
+            stockout.dashboard_stockout_card(),
             watchlist(),
+            stockout.stockout_detail_dialog(show_chart_jump=False),
             spacing="0",
             width="100%",
         ),

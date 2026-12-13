@@ -3,7 +3,7 @@
 import reflex as rx
 
 from frontend import theme as t
-from frontend.components import ui
+from frontend.components import stockout, ui
 from frontend.components.header import layout
 from frontend.state import State
 from frontend.state_setup import SettingsState
@@ -122,27 +122,63 @@ def chart_card() -> rx.Component:
 
 
 def summary_card() -> rx.Component:
+    s = State.active_forecast_stockout
+    s_tone = s["tone"].to(str)
+    s_date_color = rx.cond(
+        s_tone == "danger",
+        t.DANGER,
+        rx.cond(s_tone == "warning", t.WARNING, t.PRIMARY),
+    )
     return ui.card(
         rx.text("Tóm tắt dự báo", font_size="16px", font_weight="600", color=t.INK),
-        ui.eyebrow("TỔNG NHU CẦU 7 NGÀY", margin_top="25px"),
-        rx.text(State.forecast_total_fmt, font_size="36px", font_weight="600", color=t.INK, line_height="52px", margin_top="9px"),
-        ui.divider(margin="16px 0 18px 0"),
+        ui.eyebrow("TỔNG NHU CẦU 7 NGÀY", margin_top="22px"),
+        rx.text(State.forecast_total_fmt, font_size="36px", font_weight="600", color=t.INK, line_height="50px", margin_top="6px"),
+        ui.divider(margin="14px 0 16px 0"),
         rx.vstack(
             ui.info_row("Trung bình mỗi ngày", State.forecast_avg_fmt),
             ui.info_row("Khoảng tin cậy", State.forecast_confidence, color=t.PRIMARY),
             ui.info_row("Ngày tiêu thụ cao nhất", State.forecast_peak_day),
+            ui.info_row("Dự đoán hết ngày", s["ngay_het_fmt"].to(str), color=s_date_color),
+            ui.info_row(
+                "Chuẩn bị trước " + State.stockout_prep_days.to_string() + " ngày",
+                s["ngay_chuan_bi_fmt"].to(str),
+            ),
             spacing="0",
-            gap="21px",
+            gap="14px",
             width="100%",
         ),
         rx.vstack(
-            rx.text(State.forecast_note, font_size="13px", font_weight="600", color=t.PRIMARY),
-            rx.text("Cân nhắc thời gian giao của nhà cung cấp khi đặt hàng.", font_size="12px", color=t.MUTED),
+            rx.hstack(
+                rx.text(State.forecast_note, font_size="13px", font_weight="600", color=t.PRIMARY, flex="1"),
+                rx.cond(
+                    s["id"].to(int) > 0,
+                    ui.text_link(
+                        "Lộ trình " + State.stockout_prep_days.to_string() + " ngày →",
+                        on_click=State.open_stockout_detail(s["id"].to(int)),
+                        font_size="12px",
+                    ),
+                    rx.fragment(),
+                ),
+                width="100%",
+                align="center",
+                gap="8px",
+                wrap="wrap",
+            ),
+            rx.text(
+                rx.cond(
+                    s["summary_guide"].to(str) != "",
+                    s["summary_guide"].to(str),
+                    "Cân nhắc thời gian giao của nhà cung cấp khi đặt hàng.",
+                ),
+                font_size="12px",
+                color=t.MUTED,
+                line_height="17px",
+            ),
             spacing="0",
-            gap="10px",
+            gap="8px",
             align_items="start",
             width="100%",
-            margin_top="28px",
+            margin_top="18px",
             padding="12px 13px",
             border_radius=t.RADIUS_SM,
             background=t.PRIMARY_SOFT,
@@ -293,8 +329,8 @@ def forecast_page() -> rx.Component:
     return layout(
         rx.vstack(
             ui.page_title(
-                "Dự báo nhu cầu",
-                "Ước tính nhu cầu nguyên liệu cho 7 ngày tiếp theo.",
+                "Dự báo nhu cầu & Ngày hết hàng",
+                "Xem sản phẩm dự đoán hết vào ngày nào, hướng chuẩn bị trước 5 ngày và nhu cầu 7 ngày tiếp theo.",
                 rx.hstack(
                     rx.cond(
                         State.can_manage_store,
@@ -312,6 +348,7 @@ def forecast_page() -> rx.Component:
                 ),
             ),
             mode_card(),
+            stockout.stockout_panel(),
             filters(),
             rx.grid(
                 chart_card(),
@@ -330,6 +367,7 @@ def forecast_page() -> rx.Component:
                 background=t.SURFACE,
                 border=f"1px solid {t.BORDER}",
             ),
+            stockout.stockout_detail_dialog(show_chart_jump=True),
             spacing="0",
             width="100%",
         ),

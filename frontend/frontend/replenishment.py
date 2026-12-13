@@ -308,6 +308,10 @@ def display_row(p: Row) -> Row:
         status, tone = "Đủ hàng", "primary"
     ncc = p.get("nha_cung_cap_chon") or {}
     inc_note = f" · Đang về {_vn(incoming)} {unit}" if incoming > 0 else ""
+    raw_het = str(p.get("ngay_du_kien_het_hang") or "")
+    het_note = ""
+    if len(raw_het) >= 10:
+        het_note = f" · Hết dự kiến {raw_het[8:10]}/{raw_het[5:7]}"
     return {
         "id": int(_f(p.get("ma_nguyen_lieu"))),
         "ten": str(p.get("ten_nguyen_lieu", "")),
@@ -318,7 +322,7 @@ def display_row(p: Row) -> Row:
         "rop": _vn(rop),
         "need": _vn(need) + " " + unit if need > 0 else "—",
         "need_raw": need,
-        "meta": f"TB {_vn(p.get('nhu_cau_tb_ngay'))} {unit}/ngày · Giao sau {int(_f(p.get('thoi_gian_giao_hang')))} ngày{inc_note}",
+        "meta": f"TB {_vn(p.get('nhu_cau_tb_ngay'))} {unit}/ngày · Giao sau {int(_f(p.get('thoi_gian_giao_hang')))} ngày{inc_note}{het_note}",
         "formula": f"{_vn(p.get('nhu_cau_tb_ngay'))} × {int(_f(p.get('thoi_gian_giao_hang')))} + {_vn(p.get('muc_ton_an_toan'))} = {_vn(rop)}",
         # Vạch tồn kho so với ROP: 100% = gấp đôi ROP
         "bar_pct": f"{min(eff_ton / (rop * 2), 1) * 100:.0f}%" if rop > 0 else "100%",

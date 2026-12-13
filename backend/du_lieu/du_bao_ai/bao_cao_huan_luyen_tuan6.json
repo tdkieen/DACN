@@ -2,7 +2,7 @@
   "lan_huan_luyen": {
     "ma_lan_huan_luyen": 1,
     "ten_phien_ban": "DU_BAO_NHU_CAU_AI_TUAN6_V1",
-    "thoi_gian_chay": "2026-12-12T19:59:15",
+    "thoi_gian_chay": "2026-12-13T08:43:28",
     "so_nguyen_lieu": 15,
     "so_ngay_lich_su": 365,
     "so_ngay_train": 275,
@@ -17,7 +17,7 @@
     "baseline_rmse_tb": 16.4896,
     "ml_rmse_tb": 5.0364,
     "muc_giam_sai_so_mape_pct": 59.74,
-    "thoi_gian_xu_ly_giay": 6.756,
+    "thoi_gian_xu_ly_giay": 6.282,
     "trang_thai": "THANH_CONG",
     "ghi_chu": "Huấn luyện & kiểm thử Rolling 7 ngày trên 15 nguyên liệu (Train=275d / Val=45d / Test=45d). MAPE giảm từ 14.83% (Baseline_MA7) xuống 5.97% (-59.74%)."
   },
