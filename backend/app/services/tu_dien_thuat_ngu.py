@@ -26,6 +26,16 @@ def _norm(text: str) -> str:
 
 TU_DIEN_THUAT_NGU: List[Dict[str, Any]] = [
     {
+        "khoa": "mape",
+        "thuat_ngu_goc": "MAPE (Mean Absolute Percentage Error)",
+        "nhan_hien_thi": "Sai số dự báo",
+        "giai_thich": (
+            "Trung bình mỗi ngày dự báo lệch bao nhiêu phần trăm so với lượng quán dùng thật; độ chính xác = 100% trừ sai số. "
+            "Ví dụ: dự báo 10 kg nhưng thực tế dùng 9 kg là lệch 11%. Dưới 10% là rất tốt, 10–20% là tốt."
+        ),
+        "tu_dong_nghia": ["mape", "sai so du bao", "do chinh xac du bao", "du bao dung khong"],
+    },
+    {
         "khoa": "rop",
         "thuat_ngu_goc": "ROP (Reorder Point)",
         "nhan_hien_thi": "Mức cần đặt thêm",

@@ -11,6 +11,11 @@ from datetime import date, timedelta
 
 # khóa: (nhãn hiển thị, giải thích ngắn kèm ví dụ)
 GLOSSARY: dict[str, tuple[str, str]] = {
+    "mape": (
+        "Sai số dự báo",
+        "Trung bình mỗi ngày dự báo lệch bao nhiêu phần trăm so với lượng quán dùng thật (MAPE); độ chính xác = 100% trừ sai số. "
+        "Ví dụ: dự báo 10 kg nhưng thực tế dùng 9 kg là lệch 11%. Dưới 10% là rất tốt, 10–20% là tốt.",
+    ),
     "rop": (
         "Mức cần đặt thêm",
         "Ngưỡng tồn kho báo hiệu cần đặt hàng ngay để hàng về kịp trước khi hết, tính bằng lượng dùng mỗi ngày nhân thời gian giao cộng lượng dự phòng. "

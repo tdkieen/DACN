@@ -89,3 +89,22 @@ class KetQuaDanhGiaMoHinh(Base):
 DuBaoNhuCau = DemandForecast
 ModelTrainingRun = LanChayMoHinh
 ModelEvaluationMetric = KetQuaDanhGiaMoHinh
+
+
+class LichSuDuBao(Base):
+    """
+    Bảng lưu vết mọi bản dự báo đã từng được hệ thống lập ra (LICH_SU_DU_BAO).
+    Bảng `du_bao_nhu_cau` chỉ giữ 7 ngày tới và bị thay mới sau mỗi lần huấn luyện, nên cần
+    bảng này để sau khi có số bán thật có thể đối chiếu "hôm trước dự báo bao nhiêu, thực tế dùng bao nhiêu".
+    """
+    __tablename__ = "lich_su_du_bao"
+
+    ma_lich_su_du_bao = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    ma_nguyen_lieu = Column(Integer, ForeignKey("nguyen_lieu.ma_nguyen_lieu"), nullable=False, index=True)
+    ngay_du_bao = Column(Date, nullable=False, index=True)  # Ngày được dự báo
+    ngay_lap = Column(Date, nullable=False, index=True)  # Ngày lập bản dự báo (luôn trước ngày được dự báo)
+    so_luong_du_bao = Column(Float, nullable=False)
+    phuong_phap = Column(String(50), default="Ensemble_HW_Ridge")
+    thoi_gian_tao = Column(DateTime(timezone=True), server_default=func.now())
+
+    ingredient = relationship("app.models.ingredient.Ingredient")

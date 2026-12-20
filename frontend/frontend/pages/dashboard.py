@@ -3,7 +3,7 @@
 import reflex as rx
 
 from frontend import theme as t
-from frontend.components import stockout, ui
+from frontend.components import insights, stockout, ui
 from frontend.components.header import layout
 from frontend.state import State
 from frontend.state_workflow import OrderState
@@ -286,6 +286,8 @@ def dashboard_page() -> rx.Component:
             ui.page_title(
                 "Tổng quan tồn kho",
                 State.today_text,
+                rx.hstack(
+                insights.export_menu("Xuất báo cáo Excel"),
                 rx.cond(
                     State.can_run_agent,
                     ui.primary_button(
@@ -305,6 +307,9 @@ def dashboard_page() -> rx.Component:
                         content="Chỉ tài khoản Quản lý cửa hàng được kích hoạt AI lập phiếu đề xuất.",
                     ),
                 ),
+                gap="10px",
+                wrap="wrap",
+                ),
             ),
             rx.grid(
                 kpi("Nguyên liệu đang theo dõi", State.kpi_tracked, State.kpi_tracked_hint, t.SUCCESS),
@@ -321,6 +326,7 @@ def dashboard_page() -> rx.Component:
             setup_wizard(),
             alert_banner(),
             pipeline(),
+            insights.accuracy_dashboard_card(),
             rx.grid(
                 forecast_mini_chart(),
                 ai_recommendation(),

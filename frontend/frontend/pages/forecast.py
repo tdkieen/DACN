@@ -3,7 +3,7 @@
 import reflex as rx
 
 from frontend import theme as t
-from frontend.components import stockout, ui
+from frontend.components import insights, stockout, ui
 from frontend.components.header import layout
 from frontend.state import State
 from frontend.state_setup import SettingsState
@@ -359,6 +359,7 @@ def forecast_page() -> rx.Component:
                 margin_bottom="20px",
             ),
             replenishment(),
+            insights.accuracy_section(),
             estimate_card(),
             ui.guardrail(
                 "Dự báo hỗ trợ quyết định, không thay thế phê duyệt.",

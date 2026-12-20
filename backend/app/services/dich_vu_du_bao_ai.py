@@ -39,7 +39,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.models.forecast import DemandForecast, KetQuaDanhGiaMoHinh, LanChayMoHinh
+from app.models.forecast import DemandForecast, KetQuaDanhGiaMoHinh, LanChayMoHinh, LichSuDuBao
 from app.models.ingredient import Ingredient
 from app.models.recipe import MenuItem, RecipeBOM, TieuHaoNguyenLieuNgay
 from app.models.store import UocLuongBanHang
@@ -85,6 +85,35 @@ THU_TU_MO_HINH = [
     ("Fourier_Ridge_ML", "ML"),
     ("Ensemble_HW_Ridge", "ML"),
 ]
+
+
+def luu_lich_su_du_bao(db: Session, ban_ghi: List[DemandForecast], ngay_lap: Optional[date] = None) -> int:
+    """
+    Lưu vết các dòng dự báo vừa lập vào bảng `lich_su_du_bao` (Cải thiện số 4).
+    Mỗi (nguyên liệu, ngày được dự báo, ngày lập) chỉ giữ 1 bản mới nhất, nên chạy lại nhiều lần trong ngày không bị trùng.
+    Chỉ lưu các ngày ở tương lai so với ngày lập để phép đối chiếu sau này luôn là dự báo thật (không nhìn trước số liệu).
+    """
+    ngay_lap = ngay_lap or date.today()
+    dong_hop_le = [r for r in ban_ghi if r.ngay_du_bao and r.ngay_du_bao > ngay_lap]
+    if not dong_hop_le:
+        return 0
+    ma_nl = {r.ma_nguyen_lieu for r in dong_hop_le}
+    (
+        db.query(LichSuDuBao)
+        .filter(LichSuDuBao.ngay_lap == ngay_lap, LichSuDuBao.ma_nguyen_lieu.in_(ma_nl))
+        .delete(synchronize_session=False)
+    )
+    for r in dong_hop_le:
+        db.add(
+            LichSuDuBao(
+                ma_nguyen_lieu=r.ma_nguyen_lieu,
+                ngay_du_bao=r.ngay_du_bao,
+                ngay_lap=ngay_lap,
+                so_luong_du_bao=float(r.so_luong_du_bao or 0.0),
+                phuong_phap=r.phuong_phap,
+            )
+        )
+    return len(dong_hop_le)
 
 
 def _dam_bao_thu_muc_du_bao() -> None:
@@ -1224,6 +1253,7 @@ def chay_huan_luyen_va_du_bao_ai(
         )
 
     db.add_all(forecast_orms)
+    luu_lich_su_du_bao(db, forecast_orms)
     db.commit()
     db.refresh(lan_chay)
 
@@ -1744,11 +1774,12 @@ def cap_nhat_du_bao_uoc_luong_cho_nguyen_lieu_moi(
             DemandForecast.ngay_du_bao >= today,
         ).delete(synchronize_session=False)
 
+        dong_moi: List[DemandForecast] = []
         for d in range(1, chan_troi_du_bao + 1):
             day_target = today + timedelta(days=d)
             season_ratio = HE_SO_THU_TRONG_TUAN.get(day_target.weekday(), 1.0) / avg_dow_factor
             qty = max(0.0, round(base_daily * season_ratio, precision))
-            db.add(
+            dong_moi.append(
                 DemandForecast(
                     ma_nguyen_lieu=ing.ma_nguyen_lieu,
                     ngay_du_bao=day_target,
@@ -1757,6 +1788,8 @@ def cap_nhat_du_bao_uoc_luong_cho_nguyen_lieu_moi(
                     phuong_phap=method_name,
                 )
             )
+        db.add_all(dong_moi)
+        luu_lich_su_du_bao(db, dong_moi, ngay_lap=today)
         updated_count += 1
 
     if updated_count > 0:

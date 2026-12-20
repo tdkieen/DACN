@@ -21,6 +21,7 @@ from app.models.forecast import (
     KetQuaDanhGiaMoHinh,
     ModelTrainingRun,
     ModelEvaluationMetric,
+    LichSuDuBao,
 )
 from app.models.proposal import PurchaseProposal, ProposalDetail, PurchaseOrder, ApprovalHistory, NhatKyAiAgent
 from app.models.store import PhienChatBanHang, ThongTinCuaHang, UocLuongBanHang
@@ -49,6 +50,7 @@ __all__ = [
     "KetQuaDanhGiaMoHinh",
     "ModelTrainingRun",
     "ModelEvaluationMetric",
+    "LichSuDuBao",
     "PurchaseProposal",
     "ProposalDetail",
     "PurchaseOrder",

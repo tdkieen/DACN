@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 from app.api.v1.endpoints import (
-    ingredients, suppliers, inventory, dashboard, proposals, auth, dinh_muc_bom, du_bao_ai, bo_sung, system, cua_hang, ban_hang
+    ingredients, suppliers, inventory, dashboard, proposals, auth, dinh_muc_bom, du_bao_ai, bo_sung, system, cua_hang, ban_hang, excel
 )
 
 api_router = APIRouter()
@@ -17,3 +17,4 @@ api_router.include_router(bo_sung.router, prefix="/bo-sung", tags=["Kế Hoạch
 api_router.include_router(cua_hang.router, prefix="/cua-hang", tags=["Thông Tin Quán & Thiết Lập Lần Đầu"])
 api_router.include_router(auth.router, prefix="/auth", tags=["Xác Thực & Phân Quyền RBAC"])
 api_router.include_router(system.router, prefix="/system", tags=["Hệ Thống & Tác Vụ Nền (Tuần 11)"])
+api_router.include_router(excel.router, prefix="/excel", tags=["Nhập / Xuất Excel"])

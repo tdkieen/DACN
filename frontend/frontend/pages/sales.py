@@ -7,9 +7,10 @@ và mỗi phiếu chỉ ghi một lần (mã phiếu cố định + khóa nút s
 import reflex as rx
 
 from frontend import theme as t
-from frontend.components import ui
+from frontend.components import insights, ui
 from frontend.components.header import layout
 from frontend.sales_parser import SHIFT_LABELS
+from frontend.state import State as _AppState
 from frontend.state_setup import SalesState as S
 
 SHIFT_ITEMS = [(k, v) for k, v in SHIFT_LABELS.items()]
@@ -512,6 +513,16 @@ def sales_page() -> rx.Component:
             ui.page_title(
                 "Bán hàng",
                 "Ghi số ly bán mỗi ca bằng chatbox hoặc bảng nhập nhanh. Xác nhận thì kho tự trừ theo công thức.",
+                rx.hstack(
+                    rx.cond(
+                        _AppState.can_manage_store,
+                        insights.import_button("ban-hang", "Nhập lịch sử bán từ Excel"),
+                        rx.fragment(),
+                    ),
+                    insights.excel_button("ban-hang", "Xuất Excel"),
+                    gap="10px",
+                    wrap="wrap",
+                ),
             ),
             ui.underline_tabs([("chat", "Chatbox"), ("nhanh", "Nhập nhanh")], S.sales_tab, S.set_sales_tab, gap="48px", margin_bottom="21px"),
             rx.grid(
@@ -524,6 +535,7 @@ def sales_page() -> rx.Component:
             ),
             recent_card(),
             sim_week_confirm_dialog(),
+            insights.import_dialog(),
             rx.script(
                 "(()=>{if(window.__chatScrollObs){window.__chatScrollObs.disconnect();}"
                 "const bind=()=>{const b=document.getElementById('chat-scroll');if(!b)return false;"

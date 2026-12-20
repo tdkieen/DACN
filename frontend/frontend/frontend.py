@@ -15,6 +15,7 @@ from frontend.pages.sales import sales_page
 from frontend.pages.settings import settings_page
 from frontend.pages.suppliers import suppliers_page
 from frontend.state import State
+from frontend.state_insights import AccuracyState, ExcelState  # noqa: F401
 from frontend.state_setup import MenuState, SalesState, SettingsState
 from frontend.state_workflow import AgentState, OrderState
 
@@ -35,10 +36,10 @@ app.add_page(login_page, route="/login", title="Đăng nhập | AI Procurement",
 
 # Các trang nội bộ: luôn chạy State.require_access trước để kiểm tra đăng nhập và vai trò
 PAGES = [
-    (dashboard_page, "/", "Tổng quan tồn kho", [State.load_dashboard, State.load_stockout_plan, OrderState.load_orders, SettingsState.load_setup_status]),
-    (dashboard_page, "/dashboard", "Tổng quan tồn kho", [State.load_dashboard, State.load_stockout_plan, OrderState.load_orders, SettingsState.load_setup_status]),
+    (dashboard_page, "/", "Tổng quan tồn kho", [State.load_dashboard, State.load_stockout_plan, OrderState.load_orders, SettingsState.load_setup_status, AccuracyState.load_accuracy]),
+    (dashboard_page, "/dashboard", "Tổng quan tồn kho", [State.load_dashboard, State.load_stockout_plan, OrderState.load_orders, SettingsState.load_setup_status, AccuracyState.load_accuracy]),
     (inventory_page, "/inventory", "Quản lý kho", [State.load_inventory, State.load_rop_plan, State.load_stockout_plan]),
-    (forecast_page, "/forecast", "Dự báo nhu cầu", [State.load_forecast, State.load_stockout_plan, SettingsState.load_estimates]),
+    (forecast_page, "/forecast", "Dự báo nhu cầu", [State.load_forecast, State.load_stockout_plan, SettingsState.load_estimates, AccuracyState.load_accuracy]),
     (suppliers_page, "/suppliers", "Nhà cung cấp và báo giá", [State.load_suppliers, State.load_rop_plan]),
     (proposals_page, "/proposals", "Đề xuất mua hàng", State.load_proposals),
     (proposal_detail_page, "/proposals/[ma_phieu]", "Chi tiết đề xuất", State.load_proposal_detail),

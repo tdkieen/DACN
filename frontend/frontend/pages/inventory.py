@@ -3,7 +3,7 @@
 import reflex as rx
 
 from frontend import theme as t
-from frontend.components import rop, stockout, ui
+from frontend.components import insights, rop, stockout, ui
 from frontend.components.header import layout
 from frontend.state import CATEGORY_PRESETS, UNIT_PRESETS, State
 
@@ -920,7 +920,13 @@ def inventory_page() -> rx.Component:
             ui.page_title(
                 "Quản lý kho",
                 "Quản lý nguyên liệu, lô hàng và toàn bộ biến động tồn kho.",
-                ui.primary_button("+  Thêm nguyên liệu", on_click=State.open_add_ingredient, width="180px", justify_content="flex-start", white_space="pre"),
+                rx.hstack(
+                    insights.import_button("nguyen-lieu"),
+                    insights.export_menu(),
+                    ui.primary_button("+  Thêm nguyên liệu", on_click=State.open_add_ingredient, width="180px", justify_content="flex-start", white_space="pre"),
+                    gap="10px",
+                    wrap="wrap",
+                ),
             ),
             ui.underline_tabs(
                 [
@@ -952,6 +958,7 @@ def inventory_page() -> rx.Component:
             ingredient_dialog(),
             delete_dialog(),
             tx_dialog(),
+            insights.import_dialog(),
             stockout.stockout_detail_dialog(show_chart_jump=False),
             spacing="0",
             width="100%",

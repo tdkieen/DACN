@@ -25,7 +25,27 @@ from app.services.dich_vu_du_bao_ai import (
     lay_tong_quan_du_bao_ai,
 )
 
+from app.schemas.do_chinh_xac import DoChinhXacDuBaoOut
+from app.services.dich_vu_do_chinh_xac_du_bao import tinh_do_chinh_xac_du_bao
+
 router = APIRouter()
+
+
+@router.get(
+    "/do-chinh-xac",
+    response_model=DoChinhXacDuBaoOut,
+    summary="Độ chính xác dự báo: so dự báo AI với số bán thực tế (MAPE) và với cách tính trung bình 7 ngày kiểu Excel",
+)
+def doc_do_chinh_xac_du_bao(
+    so_ngay: int = Query(28, ge=7, le=90, description="Số ngày gần nhất cần đối chiếu"),
+    ma_nguyen_lieu: Optional[int] = Query(None, ge=1, description="Nguyên liệu cần xem chi tiết từng ngày"),
+    nguon: Optional[str] = Query(
+        None, pattern="^(THUC_TE|KIEM_DINH_LUI)$",
+        description="Để trống: tự chọn. THUC_TE = bản dự báo đã lưu, KIEM_DINH_LUI = kiểm định lùi",
+    ),
+    db: Session = Depends(get_db),
+):
+    return tinh_do_chinh_xac_du_bao(db, so_ngay=so_ngay, ma_nguyen_lieu=ma_nguyen_lieu, nguon=nguon)
 
 
 @router.post(
